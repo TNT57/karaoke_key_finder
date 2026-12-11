@@ -1,5 +1,32 @@
 # Karaoke Key Finder — Project Brief for Claude Code
 
+## 0. Current status — READ THIS FIRST (handover, 2026-12-11)
+
+Steps 0.0 and 0.1 were done in a **cloud** Claude Code session, which could not run anything on the laptop (Nathan had to copy-paste every command — frustrating). From now on, work happens in a **local Claude Code session on Nathan's laptop**. **You can run commands yourself — do not ask Nathan to copy-paste commands.** Just run them (he approves in the permission prompt).
+
+**Where things are:**
+- Project folder: `D:\Personal_Stuff\AI_Project\KaraokeKeyFinder` (git clone of https://github.com/TNT57/karaoke_key_finder, public repo).
+- Current branch: `tnt57/determined-sagan-veatid`. Draft PR #1 (this brief) → `main`: https://github.com/TNT57/karaoke_key_finder/pull/1. `main` holds Nathan's original brief only.
+- GitHub's default branch is still `tnt57/determined-sagan-veatid` (the cloud session was not allowed to change it). Ask Nathan to set it to `main` (repo Settings → General → Default branch), or do it with `gh` if installed and logged in.
+- Pushing from the laptop: Git for Windows asks Nathan to log in to GitHub in the browser the first time. `gh` CLI is not installed yet (optional: `winget install GitHub.cli`, then `gh auth login`).
+- `research/`: scripts from the review (not part of the app): `acappella_check.py` = the 300-singer simulation that chose the DTW brain (6.3) — reuse its `method_dtw` as the starting point for `compare.py` and the Level-1 tests; `brain_check.py` = why Method A fails; `bench_crepe.py` = crepe speed test.
+
+**First thing in the new session:**
+1. `git pull` (the cloud session may have pushed after Nathan cloned).
+2. Suggest: merge PR #1 on GitHub (it is just this brief), then switch to `main` and make one branch per phase (e.g. `phase0-setup`), each with a PR. Ask Nathan before merging.
+3. Then continue with **Step 0.2** (below). Nothing of Step 0.2 is done yet.
+
+**Done:** Step 0.0 (brief reviewed + updated), Step 0.1 (tools installed — results in section 4). Nathan also set user environment variables so big downloads go to D: — `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, `HF_HOME`, `TORCH_HOME` → `D:\Personal_Stuff\AI_Project\_cache\...`. Check they are visible in your shell (`$env:UV_CACHE_DIR`); if not, the terminal was opened before they were set → restart it.
+
+**Next — Step 0.2 plan (already agreed with Nathan):**
+1. `uv python install 3.12`, then `uv venv --python 3.12 .venv` in the project folder.
+2. PyTorch with CUDA 12.6 (driver 566.07 supports CUDA ≤ 12.7; torch 2.14.1 has `cu126` Windows wheels): `uv pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126` (~3 GB).
+3. Packages: `uv pip install demucs torchcrepe librosa soundfile pylibrb "yt-dlp[default]" numpy scipy matplotlib fastapi uvicorn pytest`. Then save them to a `requirements.txt` / `pyproject.toml` so the setup is repeatable.
+4. GPU test with **generated** audio (no YouTube yet): `torch.cuda.is_available()` + GPU name; demucs `htdemucs` two-stem on a 60 s test file (time it; 4 GB VRAM — if out of memory, use a smaller `--segment`); torchcrepe `full` on 60 s (time it, compare with the CPU numbers in section 5); pylibrb shift +3 on a 440 Hz tone → expect ~523 Hz.
+5. Report the results to Nathan in simple English, record them in this file, and wait for his "ok" before Step 0.3.
+
+---
+
 ## 1. Who I am and how to work with me
 
 - I am Nathan, a recent Computer Science (AI major) graduate. English is my second language (Vietnamese is my first).
@@ -127,6 +154,7 @@ karaoke_key_finder/
 │   └── tests/
 ├── frontend/                  # Next.js
 ├── scripts/                   # Setup scripts for Nathan's Windows laptop
+├── research/                  # Review experiments (simulations, benchmarks) — not app code
 └── data/                      # Cache, gitignored
     └── songs/<youtube_video_id>/
         ├── meta.json          # title, channel, duration, thumbnail
