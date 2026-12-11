@@ -121,6 +121,7 @@ karaoke_key_finder/
 │   ├── api.py                 # FastAPI
 │   └── tests/
 ├── frontend/                  # Next.js
+├── scripts/                   # Setup scripts for Nathan's Windows laptop
 └── data/                      # Cache, gitignored
     └── songs/<youtube_video_id>/
         ├── meta.json          # title, channel, duration, thumbnail
@@ -230,7 +231,7 @@ Nathan's idea: demucs leaves some vocal bleed in `music.wav`. If YouTube has a k
 
 ### Phase 0 — Setup (Windows laptop)
 - **Step 0.0** Review and update this brief. (Done 2026-12-11.)
-- **Step 0.1** Check Windows version and GPU driver (`nvidia-smi`). Install tools with `winget`: ffmpeg (`Gyan.FFmpeg`), Deno (`DenoLand.Deno`), mkcert (`FiloSottile.mkcert`), uv (`astral-sh.uv`). Check Node.
+- **Step 0.1** Check Windows version and GPU driver (`nvidia-smi`). Install tools with `winget`: Git (`Git.Git`), ffmpeg (`Gyan.FFmpeg`), Deno (`DenoLand.Deno`), mkcert (`FiloSottile.mkcert`), uv (`astral-sh.uv`), Node.js LTS (`OpenJS.NodeJS.LTS`). Script: `scripts/setup_step01.ps1` (Nathan runs it, pastes the report back; cloud sessions cannot run commands on the laptop).
 - **Step 0.2** Create the Python 3.12 env with uv. Install PyTorch with CUDA (pick the CUDA index that matches `nvidia-smi`), then the packages. Check that `demucs` and `torchcrepe` run on the GPU. Measure the time for one song.
 - **Step 0.3** Create the folder structure and `.gitignore` (ignore `data/`, recordings, `.venv/`, `node_modules/`).
 
