@@ -177,6 +177,7 @@ Same layout as Nathan's friends' app Karaoke Now (karaokenow.co) — copy the la
   - small 16:9 **thumbnail** on the left (people remember the official MV thumbnail better than the title text), with the **duration** as a small dark badge in its bottom-right corner (e.g. `5:03`)
   - **title** in bold on one line, cut with "…" if too long
   - **channel** name below, smaller and grey
+- **Long video hint:** if a result is longer than **7 minutes**, show a small amber line in that row: "Long video — may include a story part. An Audio version is faster." (Example: the official MV of "Chúng ta của hiện tại" is 14:51; the Audio upload is 5:03.) The user can still pick it.
 - The user taps a row → that video is chosen. Same list on phone, just narrower.
 - Live versions and remixes can be in a different key — the thumbnail and channel help the user pick the official one.
 - One yt-dlp search takes ~1–3 s → show a small loading state.
