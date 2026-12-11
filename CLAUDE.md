@@ -74,7 +74,7 @@ Output shown to the user:
 
 | Part | Tool | Notes |
 |---|---|---|
-| Search + download | `yt-dlp[default]` (Python) + Deno | Search: `ytsearch8:<name>` with flat extraction → id, title, channel, duration, views. Thumbnail: `https://i.ytimg.com/vi/<id>/mqdefault.jpg`. yt-dlp needs a JavaScript runtime for YouTube (Deno by default; or Node via `--js-runtimes node`). If downloads break, **update yt-dlp first** |
+| Search + download | `yt-dlp[default]` (Python) + Deno | Search: `ytsearch8:<name>` with flat extraction → id, title, channel, duration. Thumbnail: `https://i.ytimg.com/vi/<id>/mqdefault.jpg`. yt-dlp needs a JavaScript runtime for YouTube (Deno by default; or Node via `--js-runtimes node`). If downloads break, **update yt-dlp first** |
 | Audio conversion | `ffmpeg` | `winget install Gyan.FFmpeg` |
 | Split voice / music | `demucs` 4.1 (model `htdemucs`, two stems) | Gives `vocals.wav` + `no_vocals.wav` (→ `music.wav`). Tested OK with PyTorch 2.15; saves WAV with its own encoder. If bleed is bad: try a Roformer model via `audio-separator` (ask first) |
 | Pitch detection | `torchcrepe` | `full` model on GPU, same model for singer and user. `tiny` only as CPU fallback |
@@ -171,9 +171,15 @@ The user sings **alone, without music**. So their tempo and timing differ from t
 - For listening, wired earphones are better than Bluetooth (Bluetooth earbuds often drop to low-quality "call mode" when the mic is on).
 
 ### 6.3c Song choice (correctness)
-- Search shows the top ~6–8 YouTube results as cards: **thumbnail** (people remember the official MV thumbnail better than the title text), title, channel, duration, views. The user taps one. Also allow pasting a YouTube link.
+Same layout as Nathan's friends' app Karaoke Now (karaokenow.co) — copy the layout idea, not their code or branding:
+- **One input:** placeholder "Search YouTube or paste a link" + a **Search** button. Enter also searches. If the text is a YouTube link, skip the search and use that video.
+- **Results:** a vertical list directly under the input, top **8** results. Each row:
+  - small 16:9 **thumbnail** on the left (people remember the official MV thumbnail better than the title text), with the **duration** as a small dark badge in its bottom-right corner (e.g. `5:03`)
+  - **title** in bold on one line, cut with "…" if too long
+  - **channel** name below, smaller and grey
+- The user taps a row → that video is chosen. Same list on phone, just narrower.
 - Live versions and remixes can be in a different key — the thumbnail and channel help the user pick the official one.
-- Search on Enter, or after the user stops typing (~0.7 s): one yt-dlp search takes ~1–3 s.
+- One yt-dlp search takes ~1–3 s → show a small loading state.
 
 ### 6.3d Known risk + backup plan
 Singing alone fixes the "copying the music" problem of singing along. Two human risks remain:
@@ -233,7 +239,7 @@ Three levels, in `backend/tests/` with pytest:
 **Real test (decision gate):** I sing 5 Vpop songs I know well, alone, no music. **First** I find my comfortable key by hand (YouTube + Transpose Chrome extension) and write it down, before seeing the app's answer. I also record the 20-s voice check (6.3d). Target: app result within **±1 semitone** on at least 4 of 5 songs. If it fails → discuss the backup plan before Phase 2.
 
 ### Phase 2 — Backend API (FastAPI)
-- `GET /search?q=...` → top results (video_id, title, channel, duration, views, thumbnail URL).
+- `GET /search?q=...` → top 8 results (video_id, title, channel, duration, thumbnail URL). If `q` is a YouTube link → return just that video.
 - `POST /songs` {video_id} → process steps 2–5 in the background (cached), return song id.
 - `GET /songs/{id}/status` → current step + progress.
 - `GET /songs/{id}/section_clip` → audio of the part to sing.
@@ -244,7 +250,7 @@ Three levels, in `backend/tests/` with pytest:
 
 ### Phase 3 — Frontend (Next.js, minimal)
 One page, 4 screens:
-1. Search bar → thumbnail cards → tap the right video → "Processing…" (show progress)
+1. Search box + results list (6.3c) → tap the right video → "Processing…" (show progress)
 2. Listen to the hard part once → "Record" → sing it alone → "Done" (or "Record again")
 3. Show result: "Your key: −3" + confidence + **Too high / Just right / Too low** + −/+ buttons
 4. Audio player with the karaoke track in my key
