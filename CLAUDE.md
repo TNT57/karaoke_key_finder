@@ -25,9 +25,10 @@ There are also **not many Vpop karaoke tracks** on YouTube, so the app must be a
 User flow:
 
 ```
-1. User types a song name
+1. User types a song name → app shows YouTube results as THUMBNAILS
+   → user taps the right video (or pastes a YouTube link)
         ↓
-2. App finds the official song on YouTube and downloads the audio
+2. App downloads the audio
         ↓
 3. App splits the song into: singer voice + music only
         ↓
@@ -35,13 +36,15 @@ User flow:
         ↓
 5. App finds the hardest part (highest notes, usually the chorus)
         ↓
-6. App plays that part → user sings it → app records (quiet room)
+6. App plays that part once (so the user knows which part)
+   → user sings it ALONE — NO music playing — in the key that feels natural
+   → app records (quiet room)
         ↓
 7. App reads the user's notes
         ↓
-8. App compares singer vs user → key shift in semitones (e.g. −3)
+8. App compares singer vs user → key shift in semitones (e.g. −3) + confidence
         ↓
-9. App asks "Was that comfortable?" → if no, shift 1 more step lower
+9. App asks "Too high / Just right / Too low?" → adjust 1 step, try again
         ↓
 10. App shifts the music-only track by that number
         ↓
@@ -50,154 +53,206 @@ User flow:
 
 Output shown to the user:
 - An **audio player** with the music already in their key (main output).
-- A small note: "Key −3 → in a karaoke room, press Key ▼ 3 times".
+- A small note: "Key −3 → in a karaoke room, press Key ▼ 3 times" + "(only true if the room's version is in the original singer's key)".
 
 ### Out of scope for MVP (future features — do NOT build now)
 - Noise removal for noisy recordings (MVP assumes a quiet room)
 - Recognising the song from singing only (Shazam-style)
 - Phone app (MVP is a website that works on phone browsers)
 - User accounts, login, database, payments
-- Searching YouTube for an existing karaoke video in the right key
 - Lyrics display (optional later: Whisper can transcribe Vietnamese lyrics)
+- Voice-range test screen (backup plan only — see 6.3d)
+
+### Planned right after the core works (Step 1.8)
+- Use an existing karaoke track from YouTube (less vocal bleed) and shift it to the user's key — see 6.6.
 
 ---
 
 ## 4. Tech stack
 
+**Machine:** Nathan's Windows laptop — ASUS TUF Dash F15, Intel i5, NVIDIA RTX 3050 (probably 4 GB VRAM, check in Step 0.1). Use the GPU (CUDA). CPU-only must still work (slower).
+
 | Part | Tool | Notes |
 |---|---|---|
-| Find + download song | `yt-dlp` (Python package) | `ytsearch1:<song name> official` → audio only |
-| Audio conversion | `ffmpeg` | Must be installed on the system |
-| Split voice / music | `demucs` (model `htdemucs`, `--two-stems=vocals`) | Gives `vocals.wav` + `no_vocals.wav`. If install problems: fall back to `audio-separator` package |
-| Pitch detection | `torchcrepe` | Same model for singer and user |
-| Maths | `numpy`, `scipy`, `librosa`, `soundfile` | |
-| Key shift | `pyrubberband` + `rubberband` CLI | Keeps speed the same. Use the high-quality R3 engine (`--fine`) if available |
-| Backend | Python + FastAPI | |
-| Frontend | Next.js (TypeScript) | I already know Next.js from the T3 stack. Keep it minimal |
-| Recording in browser | MediaRecorder API | Records webm/opus → backend converts with ffmpeg to 16 kHz mono wav |
-| Python env | `uv` (or venv) | |
+| Search + download | `yt-dlp[default]` (Python) + Deno | Search: `ytsearch8:<name>` with flat extraction → id, title, channel, duration, views. Thumbnail: `https://i.ytimg.com/vi/<id>/mqdefault.jpg`. yt-dlp needs a JavaScript runtime for YouTube (Deno by default; or Node via `--js-runtimes node`). If downloads break, **update yt-dlp first** |
+| Audio conversion | `ffmpeg` | `winget install Gyan.FFmpeg` |
+| Split voice / music | `demucs` 4.1 (model `htdemucs`, two stems) | Gives `vocals.wav` + `no_vocals.wav` (→ `music.wav`). Tested OK with PyTorch 2.15; saves WAV with its own encoder. If bleed is bad: try a Roformer model via `audio-separator` (ask first) |
+| Pitch detection | `torchcrepe` | `full` model on GPU, same model for singer and user. `tiny` only as CPU fallback |
+| Brain maths | `numpy`, `scipy`, `librosa` (DTW, chroma), `soundfile` | |
+| Key shift | `pylibrb` (Rubber Band library, R3 engine `ENGINE_FINER`) | `pip install`, has Windows wheels, tested OK. Fallback: `pyrubberband` + `rubberband.exe` with `--fine` |
+| Backend | Python 3.12 + FastAPI | Env with `uv`. PyTorch CUDA build from `download.pytorch.org` |
+| Frontend | Next.js (TypeScript) | Keep it minimal. Next.js `rewrites` forward `/api/*` to FastAPI, so the phone uses one address |
+| Recording in browser | MediaRecorder API | Android/desktop Chrome: webm/opus. iPhone: mp4/aac. Backend converts any format with ffmpeg |
+| HTTPS for phones | `mkcert` | Browsers only allow the mic on `https://` or `localhost`. Make a cert for the laptop's Wi-Fi IP |
 
-**Legal note:** downloading from YouTube with yt-dlp is against YouTube's terms. This project is for **personal use only** — do not host it publicly.
+**Legal note:** downloading from YouTube with yt-dlp is against YouTube's terms. This project is for **personal use only** — do not host it publicly. The GitHub repo is public: **never commit songs or voice recordings** (`data/` is gitignored).
 
 ---
 
 ## 5. Folder structure
 
 ```
-karaoke-key/
+karaoke_key_finder/
 ├── CLAUDE.md
 ├── backend/
 │   ├── pipeline/
-│   │   ├── download.py     # Step 1–2
-│   │   ├── separate.py     # Step 3
-│   │   ├── pitch.py        # Step 4 + 7
-│   │   ├── section.py      # Step 5
-│   │   ├── compare.py      # Step 8 (the "brain")
-│   │   └── shift.py        # Step 10
-│   ├── cli.py              # Run the whole pipeline from terminal
-│   ├── api.py              # FastAPI
+│   │   ├── download.py        # Step 1–2: search + download
+│   │   ├── separate.py        # Step 3
+│   │   ├── pitch.py           # Step 4 + 7
+│   │   ├── section.py         # Step 5
+│   │   ├── compare.py         # Step 8 (the "brain")
+│   │   ├── shift.py           # Step 10
+│   │   └── karaoke_source.py  # Step 1.8: use an existing karaoke track
+│   ├── cli.py                 # Run the whole pipeline from terminal
+│   ├── api.py                 # FastAPI
 │   └── tests/
-├── frontend/               # Next.js
-└── data/                   # Cache, gitignored
-    └── songs/<song-slug>/
+├── frontend/                  # Next.js
+└── data/                      # Cache, gitignored
+    └── songs/<youtube_video_id>/
+        ├── meta.json          # title, channel, duration, thumbnail
         ├── original.wav
         ├── vocals.wav
         ├── music.wav
         ├── singer_pitch.npz
         ├── section.json
-        └── section_clip.wav
+        ├── section_clip.wav
+        └── karaoke_<shift>.mp3
 ```
 
-**Caching rule:** steps 1–5 are slow (~1 min per song on CPU). Save results per song in `data/songs/<song-slug>/`. If the folder already has the files, skip those steps.
+**Caching rule:** steps 2–5 are slow the first time. Save results per song in `data/songs/<youtube_video_id>/`. Use the **video ID**, not the typed name ("Chúng ta của hiện tại" and "chung ta cua hien tai" are the same song). If the files exist, skip those steps.
+
+**Expected speed:** with the RTX 3050, probably under ~1 min per song (measure in Step 0.2). CPU-only measurements (4-core CPU): demucs ~24 s per minute of audio, crepe `full` ~72 s per minute, crepe `tiny` ~5 s per minute.
 
 ---
 
 ## 6. Algorithm details (important — correctness)
 
 ### 6.1 Pitch reading (`pitch.py`)
-- Load audio as **mono, 16 kHz**.
-- `torchcrepe.predict(audio, 16000, hop_length=160, fmin=65, fmax=1050, model="full", return_periodicity=True)` → 1 pitch value every 10 ms.
-- Keep only frames where `periodicity > 0.5` (= "someone is clearly singing here"). Other frames = silence/noise → drop.
-- Smooth with a median filter (~5 frames).
+- Load audio as **mono, 16 kHz**, as a torch tensor of shape `(1, N)`.
+- `torchcrepe.predict(audio, 16000, hop_length=160, fmin=65, fmax=1050, model="full", return_periodicity=True, device=...)` → 1 pitch value every 10 ms. Use `device="cuda"` when available.
+- With `pad=True` (default) torchcrepe returns `N/160 + 1` frames — trim array lengths before comparing.
+- Smooth with a median filter (~5 frames) **before** removing frames, so the filter does not mix across gaps.
+- Keep only frames where `periodicity > 0.5` (= "someone is clearly singing here"). Other frames = silence/noise → `NaN`.
 - Convert Hz → MIDI note number: `midi = 69 + 12 * log2(f / 440)`. (1 MIDI number = 1 semitone.)
+- Speed: skip long silent parts of `vocals.wav` (low energy) before running crepe.
 
 ### 6.2 Find the hardest part (`section.py`)
 - Slide a **15-second window** over the singer's pitch, moving 1 second each time.
 - Skip windows where less than 40% of frames have singing.
 - Score each window by the **90th percentile** of its MIDI notes (= "how high the high notes are", ignoring rare glitches).
-- Pick the highest-scoring window. Save start/end time in `section.json` and cut `section_clip.wav` from the **original** song (so the user hears the singer to sing along with).
+- Pick the highest-scoring window. Save start/end time in `section.json` and cut `section_clip.wav` from the **original** song (so the user hears the melody before singing it alone).
+- **Check in Step 1.3:** demucs puts ALL voices (lead + harmonies + ad-libs) in `vocals.wav`. In a chorus, crepe may jump to a high backing voice and think it is the melody. Look at the pitch plot on real Vpop songs. If this is a problem, ask Nathan before adding a lead-vocal model.
 
 ### 6.3 Compare singer vs user (`compare.py`) — the BRAIN
-Use **two methods** and check they agree:
 
-- **Method A — median difference:**
-  `raw = median(user_midi) − median(singer_midi_in_section)`
-- **Method B — pitch-class histogram match:**
-  Build a 12-bin histogram of `midi % 12` for singer and user (weighted by periodicity). Try all 12 rotations; the best-matching rotation is the shift. This method ignores rhythm and timing differences.
+The user sings **alone, without music**. So their tempo and timing differ from the singer's, they may start late or stop early, they may drift off pitch, and they may sing one octave lower. The brain must ignore timing and octave, and find the key shift.
 
-**Octave folding:** a man singing a female song is normally one octave (12 semitones) lower — that is fine, not a key change. So fold the shift into the range **−6 … +5**:
-`shift = ((round(raw) + 6) % 12) − 6`
+**Main method — "DTW + try all 12 shifts"** (transposition-invariant subsequence DTW):
+1. Singer: pitch of the section, plus ~5 s margin on each side. User: pitch of the recording.
+2. Downsample both to 50 ms frames (median), drop silent frames.
+3. For each shift `k` in −6 … +5:
+   - cost matrix `C[i, j] = min(|circ(user[i] − singer[j] − k)|, 2)`, where `circ(x) = ((x + 6) mod 12) − 6` (octave-free distance; the cap of 2 ignores glitches)
+   - `D, wp = librosa.sequence.dtw(C=C, subseq=True)` → the user's whole recording can match any part of the singer's section
+   - score = `D[-1, :].min() / len(wp)`
+4. Shift = the `k` with the lowest score. Octave folding is built in: a man singing a female song one octave lower is fine, not a key change. Result is always in −6 … +5.
 
-**Confidence:** if Method A (folded) and Method B differ by more than 1 semitone → mark result as **low confidence** and tell the user to record again. Measure the difference **circularly** (e.g. +5 and −6 are only 1 apart).
+**Confidence** — if any check fails → "low confidence, please sing again":
+- The best score is low enough (= the user sang the right part, roughly in tune). Calibrate the threshold on real recordings.
+- Clear winner: the gap between the best and 2nd-best shift is big enough.
+- Backup check, **Method B** (pitch-class histogram): build a 12-bin histogram of `midi % 12` for singer and user, try all 12 rotations, best rotation = shift. It must agree with DTW within ±1 semitone, measured **circularly** (+5 and −6 are only 1 apart). Method B alone is not trusted: pentatonic melodies (common in Vpop) look 74% similar after a 5- or 7-step rotation.
 
-Final result = Method A folded (rounded to integer), plus confidence flag.
+**Do not use** `median(user) − median(singer)` (the old Method A) as the answer. It breaks when the user sings only part of the section (simulation: 55% exact, DTW: 98%).
 
 ### 6.3b Recording rules (correctness)
-- User must **wear headphones** while the clip plays. Otherwise the mic records the original singer and the app measures them, not the user. Show this clearly in the UI.
+- **Nothing plays while recording.** The app plays the hard part once, then the user sings alone. So no headphones are needed, and the original singer never leaks into the mic.
+- Tell the user: "Sing it in the key that feels natural for YOU. It does not need to match the singer." Allow "Record again".
 - Request the mic with `echoCancellation: false, noiseSuppression: false, autoGainControl: false` (these call-filters bend a singing voice).
-- Convert with `ffmpeg -i rec.webm -ac 1 -ar 16000 rec.wav`.
+- Record up to ~20 s. Accept any format (webm on Android/desktop, mp4 on iPhone): `ffmpeg -i rec.<ext> -ac 1 -ar 16000 rec.wav`.
+- For listening, wired earphones are better than Bluetooth (Bluetooth earbuds often drop to low-quality "call mode" when the mic is on).
 
 ### 6.3c Song choice (correctness)
-- Live versions and remixes can be in a different key. Show the found video's title (and thumbnail) and let the user confirm, or let them paste a YouTube link instead.
+- Search shows the top ~6–8 YouTube results as cards: **thumbnail** (people remember the official MV thumbnail better than the title text), title, channel, duration, views. The user taps one. Also allow pasting a YouTube link.
+- Live versions and remixes can be in a different key — the thumbnail and channel help the user pick the official one.
+- Search on Enter, or after the user stops typing (~0.7 s): one yt-dlp search takes ~1–3 s.
+
+### 6.3d Known risk + backup plan
+Singing alone fixes the "copying the music" problem of singing along. Two human risks remain:
+- **Memory pull:** right after hearing the part (or for a song they know very well), people often sing close to the original key, even if it is too high for them.
+- **Starting note:** people choose the key from the first notes, then strain on the high notes.
+
+The comfort check (6.4) catches these. The real test (Phase 1) shows if they are a real problem. **Backup plan** if the real test fails: a 20-second voice check (lowest + highest comfortable note), then fit the song's note range into the user's range (the idea behind range-matching apps like Singing Carrots). Record this voice check during the real test, so the data is ready.
 
 ### 6.4 Comfort check
-- After the first result, ask the user: "Was that comfortable?"
-- If **no** → suggest `shift − 1` (one step lower). Allow manual −/+ buttons too.
+- Ask: **Too high / Just right / Too low** → shift −1 / done / +1, then the user can sing or listen again. Also manual −/+ buttons.
 
 ### 6.5 Key shift (`shift.py`)
-- `pyrubberband.pitch_shift(y, sr, n_steps=shift)` on `music.wav` (keep stereo, keep original sample rate).
+- `pylibrb.RubberBandStretcher` with `Option.PROCESS_OFFLINE | Option.ENGINE_FINER` (R3), `pitch_scale = 2 ** (shift / 12)`, on `music.wav`. Keep stereo and the original sample rate. Output has the same length (tested).
 - Warn the user if `|shift| > 4`: quality may sound less natural.
+- Save as MP3 (~5 MB) for the phone, not WAV (~40 MB). Cache each shift.
+
+### 6.6 Use an existing karaoke track (Step 1.8 — after the core works)
+Nathan's idea: demucs leaves some vocal bleed in `music.wav`. If YouTube has a karaoke/beat version of the song, shift **that** instead.
+- Search "`<song name>` karaoke" → same thumbnail picker → the user taps one, or "None — use the separated music".
+- The karaoke track may be in a different key (Tone Nam / Tone Nữ / hạ tone), with a different intro or tempo. The brain must measure its key against the original:
+  - Compare the chroma (the 12-note harmony profile) of the karaoke track with the original's `music.wav`. Try all 12 rotations; the best rotation = `karaoke_offset` (cover-song research calls this the "optimal transposition index"). Also correct small tuning differences (re-uploads are sometimes pitched slightly).
+  - If the similarity is low → warn "this may be a different song or arrangement".
+  - Do not trust words in the title ("Tone Nam") for the key — measure the audio.
+- Final shift for the karaoke track = `circ(user_shift − karaoke_offset)`. Example: the karaoke video is 4 steps lower than the original (offset −4), Nathan needs −3 vs the original → shift the karaoke track by +1.
+- Fallback: the separated `music.wav`.
 
 ---
 
 ## 7. Build plan (small steps)
 
-### Phase 0 — Setup
-- **Step 0.1** Check OS, install `ffmpeg` and `rubberband` CLI.
-- **Step 0.2** Create the Python env and install packages. Check that `demucs` and `torchcrepe` run (use GPU if available, CPU is fine).
-- **Step 0.3** Create the folder structure and `.gitignore` (ignore `data/`).
+### Phase 0 — Setup (Windows laptop)
+- **Step 0.0** Review and update this brief. (Done 2026-12-11.)
+- **Step 0.1** Check Windows version and GPU driver (`nvidia-smi`). Install tools with `winget`: ffmpeg (`Gyan.FFmpeg`), Deno (`DenoLand.Deno`), mkcert (`FiloSottile.mkcert`), uv (`astral-sh.uv`). Check Node.
+- **Step 0.2** Create the Python 3.12 env with uv. Install PyTorch with CUDA (pick the CUDA index that matches `nvidia-smi`), then the packages. Check that `demucs` and `torchcrepe` run on the GPU. Measure the time for one song.
+- **Step 0.3** Create the folder structure and `.gitignore` (ignore `data/`, recordings, `.venv/`, `node_modules/`).
 
 ### Phase 1 — Core pipeline as a CLI (no website yet)
-- **Step 1.1** `download.py`: song name → `original.wav`.
-- **Step 1.2** `separate.py`: `original.wav` → `vocals.wav` + `music.wav`.
-- **Step 1.3** `pitch.py`: wav → MIDI pitch array (+ save `singer_pitch.npz`). Make a quick plot of the pitch curve so I can see it.
+- **Step 1.1** `download.py`: search (top results) + download by video ID → `original.wav` + `meta.json`.
+- **Step 1.2** `separate.py`: `original.wav` → `vocals.wav` + `music.wav`. Listen to the vocal bleed on 3 songs.
+- **Step 1.3** `pitch.py`: wav → MIDI pitch array (+ save `singer_pitch.npz`). Make a quick plot of the pitch curve so I can see it. Check backing vocals (6.2).
 - **Step 1.4** `section.py`: find the hardest 15 s → `section.json` + `section_clip.wav`.
-- **Step 1.5** `compare.py`: singer section pitch + user recording pitch → shift + confidence.
-- **Step 1.6** `shift.py`: `music.wav` + shift → `karaoke_<shift>.wav`.
-- **Step 1.7** `cli.py`: `python cli.py "Song name" --recording me.wav` runs everything and prints the result.
+- **Step 1.5** `compare.py`: DTW brain + confidence (6.3).
+- **Step 1.6** `shift.py`: `music.wav` + shift → `karaoke_<shift>.mp3`.
+- **Step 1.7** `cli.py`: `python cli.py search "Song name"` prints results with video IDs; `python cli.py run <video_id or link> --recording me.wav` runs everything and prints the result.
+- **Step 1.8** `karaoke_source.py` (6.6) — only after the Phase 1 tests pass.
 
 ### Phase 1 tests (do these before any website)
-- **Synthetic test 1:** take the singer's `vocals.wav` section, shift it by −3 with rubberband, use it as the "user" → app must answer **−3**.
-- **Synthetic test 2:** shift by −15 (octave + 3 lower) → app must answer **−3** (octave folding works).
-- **Synthetic test 3:** shift by +2 → app must answer **+2**.
-- Run these on at least 3 songs. Put them in `backend/tests/` with pytest.
-- **Real test:** I sing 5 Vpop songs I know well. I also find my comfortable key by hand (YouTube + Transpose Chrome extension). Target: app result within **±1 semitone** on at least 4 of 5 songs.
+Three levels, in `backend/tests/` with pytest:
+1. **Fast math tests** (no audio): `circ`, circular difference, and the DTW brain on synthetic pitch curves with a random key, tempo 0.8–1.2×, pitch drift, partial singing and octave jumps → must be ≥ 95% exact.
+2. **Synthetic audio tests:** render voice-like tones → crepe → brain.
+3. **Real-song tests** (slow; use cached songs; skip if missing), on at least 3 songs:
+   - Shift the singer's section by −3 with rubberband, use it as the "user" → answer **−3**.
+   - Shift by −15 (octave + 3 lower) → answer **−3** (octave folding works).
+   - Shift by +2 → answer **+2**.
+   - Repeat after time-stretching the "user" (0.85× and 1.15×) and cutting its first 3 s → same answers (simulates singing alone).
+
+**Real test (decision gate):** I sing 5 Vpop songs I know well, alone, no music. **First** I find my comfortable key by hand (YouTube + Transpose Chrome extension) and write it down, before seeing the app's answer. I also record the 20-s voice check (6.3d). Target: app result within **±1 semitone** on at least 4 of 5 songs. If it fails → discuss the backup plan before Phase 2.
 
 ### Phase 2 — Backend API (FastAPI)
-- `POST /songs` {name} → process steps 1–5 (cached), return song id + section info.
+- `GET /search?q=...` → top results (video_id, title, channel, duration, views, thumbnail URL).
+- `POST /songs` {video_id} → process steps 2–5 in the background (cached), return song id.
+- `GET /songs/{id}/status` → current step + progress.
 - `GET /songs/{id}/section_clip` → audio of the part to sing.
-- `POST /songs/{id}/recording` (audio file) → steps 7–8, return shift + confidence.
-- `GET /songs/{id}/karaoke?shift=-3` → shifted music audio (cache each shift).
-- Long jobs: a simple status endpoint is enough (no queue system needed for MVP).
+- `POST /songs/{id}/recording` (any audio format) → steps 7–8, return shift + confidence.
+- `GET /songs/{id}/karaoke?shift=-3` → shifted music as MP3 (cache each shift).
+- Step 1.8: `POST /songs/{id}/karaoke_source` {video_id}.
+- One heavy job at a time (a simple lock). No queue system needed for MVP.
 
 ### Phase 3 — Frontend (Next.js, minimal)
 One page, 4 screens:
-1. Type song name → "Processing…" (show progress)
-2. Play the hard part → "Record" button → record → "Done"
-3. Show result: "Your key: −3" + confidence + "Was that comfortable?" (Yes / No, go lower) + −/+ buttons
+1. Search bar → thumbnail cards → tap the right video → "Processing…" (show progress)
+2. Listen to the hard part once → "Record" → sing it alone → "Done" (or "Record again")
+3. Show result: "Your key: −3" + confidence + **Too high / Just right / Too low** + −/+ buttons
 4. Audio player with the karaoke track in my key
 
-Must work on a phone browser (microphone permission).
+Must work on a phone browser on the same Wi-Fi as the laptop:
+- HTTPS: mkcert certificate for the laptop's Wi-Fi IP. Each phone accepts the browser warning once.
+- Next.js `rewrites` forward `/api/*` to FastAPI, so the phone talks to one address only.
+- Windows: set the Wi-Fi network to "Private" and allow the port in Windows Firewall.
 
 ### Phase 4 — Real-world test with friends
 - Test with my friends' voices (different men and women).
@@ -206,6 +261,19 @@ Must work on a phone browser (microphone permission).
 ---
 
 ## 8. Definition of done (MVP)
-- I type a Vpop song name, sing 15 seconds, and get a karaoke track in my key.
-- All synthetic tests pass.
+- I type a Vpop song name, tap the right video, sing 15 seconds alone, and get a karaoke track in my key.
+- All tests pass.
 - Real test: within ±1 semitone on 4 of 5 songs.
+
+---
+
+## 9. Decisions log (why the plan looks like this)
+
+**2026-12-11 — review before coding.** Checked in a test environment (Linux, Python 3.12, 4-core CPU, no GPU):
+- `torchcrepe` API, `demucs` 4.1 with PyTorch 2.15, Rubber Band R3 (`--fine`), `pylibrb` (R3, Windows wheels): all work.
+- `yt-dlp` now needs a JavaScript runtime for YouTube.
+- CPU speed is slow (crepe `full` ~5 min per song) → use the RTX 3050.
+- **Singing along with the music was rejected:** people copy the music's key, so it measures copying, not comfort. Nathan's intention was always to sing alone; the old 6.2 and 6.3b wording made it read like singing along.
+- **Brain = DTW + 12 shifts.** Simulation of 300 fake singers singing alone (random key, tempo 0.8–1.2×, drift, partial singing): median difference 55% exact, histogram 82%, DTW 98% exact and 100% within ±1.
+- Phone mic needs HTTPS (browsers block the mic on plain `http://`, except `localhost`).
+- Thumbnail search and "shift an existing karaoke track" are Nathan's ideas (added to the plan).
