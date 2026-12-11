@@ -84,7 +84,12 @@ Output shown to the user:
 
 ## 4. Tech stack
 
-**Machine:** Nathan's Windows laptop — ASUS TUF Dash F15, Intel i5, NVIDIA RTX 3050 (probably 4 GB VRAM, check in Step 0.1). Use the GPU (CUDA). CPU-only must still work (slower).
+**Machine:** Nathan's Windows laptop — ASUS TUF Dash F15. Use the GPU (CUDA). CPU-only must still work (slower).
+- Checked in Step 0.1: Windows 11 Home (build 26300), Intel i5-12450H (8 cores / 12 threads), 15.6 GB RAM, **RTX 3050 Laptop GPU with 4 GB VRAM**, driver 566.07 (supports CUDA up to 12.7) → use the PyTorch **cu126** build (torch 2.14.1 has Windows wheels for Python 3.12). No driver update needed.
+- Project folder: **`D:\Personal_Stuff\AI_Project\KaraokeKeyFinder`**. Drive C has only ~38 GB free → keep big caches on D (`UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, `HF_HOME`, `TORCH_HOME` point to `D:\Personal_Stuff\AI_Project\_cache\...`).
+- Installed: Git 2.51, ffmpeg 9.1, Deno 2.9.9, mkcert 1.4.4, uv 0.13.14, Node 22.20 / npm 11.6.
+- Home Wi-Fi is set to **Public** → must switch to Private before Phase 3 (phone access). Tailscale is installed.
+- 4 GB VRAM is small: if demucs or crepe run out of GPU memory, use smaller chunks / batch size before falling back to CPU.
 
 | Part | Tool | Notes |
 |---|---|---|
@@ -231,7 +236,7 @@ Nathan's idea: demucs leaves some vocal bleed in `music.wav`. If YouTube has a k
 
 ### Phase 0 — Setup (Windows laptop)
 - **Step 0.0** Review and update this brief. (Done 2026-12-11.)
-- **Step 0.1** Check Windows version and GPU driver (`nvidia-smi`). Install tools with `winget`: Git (`Git.Git`), ffmpeg (`Gyan.FFmpeg`), Deno (`DenoLand.Deno`), mkcert (`FiloSottile.mkcert`), uv (`astral-sh.uv`), Node.js LTS (`OpenJS.NodeJS.LTS`). Script: `scripts/setup_step01.ps1` (Nathan runs it, pastes the report back; cloud sessions cannot run commands on the laptop).
+- **Step 0.1** (Done 2026-12-11, results in section 4.) Check Windows version and GPU driver (`nvidia-smi`). Install tools with `winget`: Git (`Git.Git`), ffmpeg (`Gyan.FFmpeg`), Deno (`DenoLand.Deno`), mkcert (`FiloSottile.mkcert`), uv (`astral-sh.uv`), Node.js LTS (`OpenJS.NodeJS.LTS`). Script: `scripts/setup_step01.ps1` (Nathan runs it, pastes the report back; cloud sessions cannot run commands on the laptop).
 - **Step 0.2** Create the Python 3.12 env with uv. Install PyTorch with CUDA (pick the CUDA index that matches `nvidia-smi`), then the packages. Check that `demucs` and `torchcrepe` run on the GPU. Measure the time for one song.
 - **Step 0.3** Create the folder structure and `.gitignore` (ignore `data/`, recordings, `.venv/`, `node_modules/`).
 
