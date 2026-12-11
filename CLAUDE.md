@@ -51,6 +51,20 @@ User flow:
 11. App plays the karaoke track in the user's key 🎤
 ```
 
+**Quick mode (shorter path, very common — Nathan's idea):** the user already found a karaoke video on YouTube, but it is a bit too high (or low) for them, and they want **that exact video** shifted.
+
+```
+Q1. User searches / pastes the karaoke video (same picker as step 1)
+        ↓
+Q2. User picks the shift with −/+ buttons (e.g. −2)
+        ↓
+Q3. App downloads the audio and shifts it (no splitting, no singing, no brain)
+        ↓
+Q4. Audio player plays it; −/+ to try another key
+```
+
+After choosing a video, the user picks: **"I know my shift" (Quick mode)** or **"Find my key" (full flow below)**.
+
 Output shown to the user:
 - An **audio player** with the music already in their key (main output).
 - A small note: "Key −3 → in a karaoke room, press Key ▼ 3 times" + "(only true if the room's version is in the original singer's key)".
@@ -194,8 +208,11 @@ The comfort check (6.4) catches these. The real test (Phase 1) shows if they are
 
 ### 6.5 Key shift (`shift.py`)
 - `pylibrb.RubberBandStretcher` with `Option.PROCESS_OFFLINE | Option.ENGINE_FINER` (R3), `pitch_scale = 2 ** (shift / 12)`, on `music.wav`. Keep stereo and the original sample rate. Output has the same length (tested).
+- `pylibrb` accepts at most 524,288 samples (~12 s) per call → feed the song in chunks (`set_max_process_size`, `study` all chunks, then `process` all chunks, then `retrieve_available` until `is_done()`). Tested: correct pitch, same length.
+- Speed (4-core CPU, measured): R3 ~26 s per 4.5-min song, R2 (`ENGINE_FASTER`) ~8 s.
 - Warn the user if `|shift| > 4`: quality may sound less natural.
 - Save as MP3 (~5 MB) for the phone, not WAV (~40 MB). Cache each shift.
+- Quick mode: after making the chosen shift, make the shift ±1 in the background, so pressing −/+ is instant.
 
 ### 6.6 Use an existing karaoke track (Step 1.8 — after the core works)
 Nathan's idea: demucs leaves some vocal bleed in `music.wav`. If YouTube has a karaoke/beat version of the song, shift **that** instead.
@@ -224,7 +241,7 @@ Nathan's idea: demucs leaves some vocal bleed in `music.wav`. If YouTube has a k
 - **Step 1.4** `section.py`: find the hardest 15 s → `section.json` + `section_clip.wav`.
 - **Step 1.5** `compare.py`: DTW brain + confidence (6.3).
 - **Step 1.6** `shift.py`: `music.wav` + shift → `karaoke_<shift>.mp3`.
-- **Step 1.7** `cli.py`: `python cli.py search "Song name"` prints results with video IDs; `python cli.py run <video_id or link> --recording me.wav` runs everything and prints the result.
+- **Step 1.7** `cli.py`: `python cli.py search "Song name"` prints results with video IDs; `python cli.py run <video_id or link> --recording me.wav` runs everything and prints the result; `python cli.py quick <video_id or link> --shift -2` = Quick mode (download + shift only, works as soon as Steps 1.1 and 1.6 are done).
 - **Step 1.8** `karaoke_source.py` (6.6) — only after the Phase 1 tests pass.
 
 ### Phase 1 tests (do these before any website)
@@ -246,12 +263,13 @@ Three levels, in `backend/tests/` with pytest:
 - `GET /songs/{id}/section_clip` → audio of the part to sing.
 - `POST /songs/{id}/recording` (any audio format) → steps 7–8, return shift + confidence.
 - `GET /songs/{id}/karaoke?shift=-3` → shifted music as MP3 (cache each shift).
+- Quick mode: `POST /quick` {video_id} → download only (cached). Then the same `GET /songs/{id}/karaoke?shift=-2` works on the downloaded audio itself.
 - Step 1.8: `POST /songs/{id}/karaoke_source` {video_id}.
 - One heavy job at a time (a simple lock). No queue system needed for MVP.
 
 ### Phase 3 — Frontend (Next.js, minimal)
 One page, 4 screens:
-1. Search box + results list (6.3c) → tap the right video → "Processing…" (show progress)
+1. Search box + results list (6.3c) → tap the right video → choose **"I know my shift"** (Quick mode: −/+ buttons → straight to screen 4) or **"Find my key"** → "Processing…" (show progress)
 2. Listen to the hard part once → "Record" → sing it alone → "Done" (or "Record again")
 3. Show result: "Your key: −3" + confidence + **Too high / Just right / Too low** + −/+ buttons
 4. Audio player with the karaoke track in my key
@@ -284,3 +302,4 @@ Must work on a phone browser on the same Wi-Fi as the laptop:
 - **Brain = DTW + 12 shifts.** Simulation of 300 fake singers singing alone (random key, tempo 0.8–1.2×, drift, partial singing): median difference 55% exact, histogram 82%, DTW 98% exact and 100% within ±1.
 - Phone mic needs HTTPS (browsers block the mic on plain `http://`, except `localhost`).
 - Thumbnail search and "shift an existing karaoke track" are Nathan's ideas (added to the plan).
+- Quick mode (Nathan's idea): shift a karaoke video the user already chose by a number they pick. Most common real use; cheap because it reuses `download.py` + `shift.py`.
