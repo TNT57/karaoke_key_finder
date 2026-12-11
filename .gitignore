@@ -1,0 +1,32 @@
+# Songs, voice recordings, caches — NEVER commit (public repo, personal use only)
+data/
+*.wav
+*.mp3
+*.webm
+*.m4a
+*.mp4
+*.npz
+recordings/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / Next.js
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+*.tsbuildinfo
+
+# HTTPS certificates (made by scripts/make_cert.ps1)
+certs/
+*.pem
+
+# Local env / editors
+.env
+.env.local
+.vscode/
+.idea/

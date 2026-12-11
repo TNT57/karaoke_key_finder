@@ -1,0 +1,96 @@
+"""Level 1 — fast math tests (no audio): circ, circular distance, and the DTW brain
+on synthetic pitch curves (random key, tempo 0.8–1.2x, drift, partial singing, octave jumps)."""
+import numpy as np
+import pytest
+
+from pipeline.compare import circ, circ_dist, compare, downsample, method_b
+from simulate import BALLAD, OTHER, PENTA, fake_user, random_melody, render, singer_curve
+
+
+def test_circ():
+    assert circ(0) == 0
+    assert circ(5) == 5
+    assert circ(6) == -6
+    assert circ(-6) == -6
+    assert circ(-7) == 5
+    assert circ(13) == 1
+    assert circ(-15) == -3
+    assert circ(12) == 0
+    np.testing.assert_allclose(circ(np.array([11.6, -0.4])), [-0.4, -0.4])
+
+
+def test_circ_dist():
+    assert circ_dist(5, -6) == 1        # +5 and -6 are neighbours
+    assert circ_dist(-6, 5) == 1
+    assert circ_dist(0, 6) == 6
+    assert circ_dist(-3, -3) == 0
+    assert circ_dist(2, -2) == 4
+
+
+def test_downsample_drops_silence():
+    m = np.array([60, 60, 60, np.nan, np.nan] + [np.nan] * 5 + [62] * 5, float)
+    np.testing.assert_allclose(downsample(m), [60, 62])
+
+
+def test_method_b_exact_on_clean_ballad():
+    rng = np.random.default_rng(0)
+    singer = render(rng, BALLAD)
+    for k in range(-6, 6):
+        user = render(rng, [(n + k - 12, d) for n, d in BALLAD])
+        assert method_b(singer, user) == k
+
+
+@pytest.mark.parametrize("name,melody", [("pentatonic", PENTA), ("ballad", BALLAD)])
+def test_dtw_brain_simulated_singers(name, melody):
+    """>= 95% exact over fake singers singing alone (spec: Phase 1 tests, level 1)."""
+    rng = np.random.default_rng(42)
+    singer = singer_curve(rng, melody)
+    n, exact, within1, confident_wrong = 150, 0, 0, 0
+    for _ in range(n):
+        true, user = fake_user(rng, melody)
+        r = compare(singer, user)
+        err = circ_dist(r["shift"], true)
+        exact += err == 0
+        within1 += err <= 1
+        confident_wrong += r["confident"] and err != 0
+    assert exact / n >= 0.95, f"{name}: exact {exact / n:.1%}"
+    assert within1 / n >= 0.99, f"{name}: within ±1 {within1 / n:.1%}"
+    assert confident_wrong / n <= 0.01, f"{name}: confident but wrong {confident_wrong}"
+
+
+def test_dtw_brain_random_melodies():
+    rng = np.random.default_rng(7)
+    n, exact = 120, 0
+    for _ in range(n):
+        mel = random_melody(rng)
+        singer = singer_curve(rng, mel)
+        true, user = fake_user(rng, mel)
+        exact += circ_dist(compare(singer, user)["shift"], true) == 0
+    assert exact / n >= 0.95, f"exact {exact / n:.1%}"
+
+
+def test_result_always_in_range():
+    rng = np.random.default_rng(3)
+    singer = singer_curve(rng, PENTA)
+    for _ in range(30):
+        _, user = fake_user(rng, PENTA)
+        assert -6 <= compare(singer, user)["shift"] <= 5
+
+
+def test_low_confidence_cases():
+    rng = np.random.default_rng(11)
+    singer = singer_curve(rng, PENTA)
+    # 1. almost nothing sung
+    r = compare(singer, render(rng, [(64, 1.5)]))
+    assert not r["confident"] and "too_little_singing" in r["reasons"]
+    # 2. one long held note: fits many keys -> no clear winner
+    r = compare(singer, render(rng, [(66, 8)], note_err=0.2))
+    assert not r["confident"]
+    # 3. a different song / random notes: should almost never be confident
+    conf = 0
+    for _ in range(60):
+        other = render(rng, [(n + int(rng.integers(-6, 6)), d) for n, d in OTHER],
+                       tempo=rng.uniform(.8, 1.2), jitter=.25, note_err=.3, gaps=True)
+        noise = render(rng, [(int(rng.integers(55, 75)), .5) for _ in range(24)], note_err=.3)
+        conf += compare(singer, other)["confident"] + compare(singer, noise)["confident"]
+    assert conf / 120 <= 0.05, f"confident on wrong input {conf}/120"

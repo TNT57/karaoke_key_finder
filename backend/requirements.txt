@@ -1,0 +1,20 @@
+# Karaoke Key Finder backend — tested versions (Windows 11, Python 3.12, RTX 3050, 2026-12-11).
+# PyTorch comes from the CUDA 12.6 index — install it FIRST (see scripts/setup_env.ps1):
+#   uv pip install --python .venv torch==2.14.1 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu126
+# Then:
+#   uv pip install --python .venv -r backend/requirements.txt
+demucs==4.1.0
+torchcrepe==0.0.24
+librosa==1.0.1
+numba==0.68.1
+soundfile==0.14.0
+pylibrb==0.1.2
+yt-dlp[default]==2026.12.6
+numpy==2.5.5
+scipy==1.18.1
+matplotlib==3.11.2
+fastapi==0.167.0
+uvicorn[standard]==0.56.0
+python-multipart==0.0.34
+pytest==9.2.0
+httpx==0.29.0
