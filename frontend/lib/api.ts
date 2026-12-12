@@ -12,11 +12,29 @@ export type SearchResult = {
 
 export type Section = { start_s: number; end_s: number; score_midi: number; high_note: string; voiced_fraction: number };
 
+export type StepInfo = { name: string; state: "running" | "done"; seconds: number | null };
+
+/** Chart data from GET /songs/{id}/notes. Notes are MIDI numbers (60 = C4); null = silence. */
+export type SongView = {
+  section: Section;
+  duration_s: number;
+  overview: { fps: number; notes: (number | null)[] };
+  part: { fps: number; start_s: number; notes: (number | null)[] };
+  histogram: { midi: number; name: string; seconds: number }[];
+  low_note: string | null;
+  high_note: string;
+  top_note: string | null;
+};
+
+/** Singer's notes around the part + the user's notes moved by the found shift (times: s from part start). */
+export type Overlay = { fps: number; t0: number; part_s: number; singer: (number | null)[]; user: [number, number][] };
+
 export type JobStatus = {
   state: "none" | "queued" | "running" | "ready" | "error";
   step: string | null;
   progress: number;
   error: string | null;
+  steps?: StepInfo[];
   meta?: SearchResult & { url?: string };
   section?: Section | null;
 };
@@ -32,6 +50,7 @@ export type KeyResult = {
   messages: string[];
   room_hint: string;
   warn_large_shift: boolean;
+  overlay?: Overlay;
 };
 
 export type KaraokeJob = {
@@ -93,6 +112,7 @@ export const api = {
   },
   karaoke: (id: string, shift: number, source: string) =>
     call<KaraokeJob>(`/songs/${id}/karaoke`, json({ shift, source })),
+  songNotes: (id: string) => call<SongView>(`/songs/${id}/notes`),
   karaokeSource: (id: string, video_id: string) =>
     call<{ state: JobStatus["state"]; error: string | null; result: KaraokeSourceResult | null }>(
       `/songs/${id}/karaoke_source`,
@@ -135,3 +155,11 @@ export const STEP_TEXT: Record<string, string> = {
   downloading_karaoke: "Downloading and checking the karaoke track…",
   ready: "Ready",
 };
+
+/** The 4 steps of "Find my key", in order, with what each one does (shown while the song is prepared). */
+export const PREPARE_STEPS: { name: string; title: string; detail: string }[] = [
+  { name: "downloading", title: "Download the song", detail: "Getting the audio from YouTube." },
+  { name: "separating", title: "Split voice and music", detail: "An AI model (demucs) pulls the singer's voice out of the song." },
+  { name: "reading_notes", title: "Read the singer's notes", detail: "An AI model (CREPE) reads which note is sung, 100 times a second." },
+  { name: "finding_part", title: "Find the hardest part", detail: "The 15 seconds with the highest notes, usually the chorus." },
+];

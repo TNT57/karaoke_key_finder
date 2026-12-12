@@ -39,6 +39,34 @@ def test_search_mocked(monkeypatch):
     assert client.get("/search", params={"q": ""}).status_code == 422
 
 
+def test_user_jobs_jump_ahead_of_prefetch():
+    """A song the user asks for must not wait behind queued ±1 prefetch tracks; a prefetch the user
+    then asks for moves to the front and still runs only once."""
+    import threading
+    gate, order = threading.Event(), []
+
+    def blocker(key):
+        gate.wait(10)
+
+    def work(key):
+        order.append(key)
+
+    tag = str(time.time())
+    api._start(f"t:{tag}:block", blocker)                     # keeps the worker busy
+    time.sleep(0.2)
+    api._start(f"t:{tag}:pre1", work, low=True)
+    api._start(f"t:{tag}:pre2", work, low=True)
+    api._start(f"t:{tag}:song", work)                         # user-requested
+    api._start(f"t:{tag}:pre2", work)                         # user now wants pre2
+    gate.set()
+    t0 = time.time()
+    while len(order) < 3 and time.time() - t0 < 10:
+        time.sleep(0.05)
+    time.sleep(0.3)
+    assert order == [f"t:{tag}:song", f"t:{tag}:pre2", f"t:{tag}:pre1"], order
+    assert api._job(f"t:{tag}:pre2")["state"] == "ready" and "_run" not in api._job(f"t:{tag}:pre2")
+
+
 def test_bad_inputs():
     assert client.post("/songs", json={"video_id": "../../etc"}).status_code == 400
     assert client.get("/songs/bad/status").status_code == 400
@@ -55,6 +83,13 @@ def test_prepared_song_flow():
     clip = client.get(f"/songs/{vid}/section_clip")
     assert clip.status_code == 200 and clip.headers["content-type"] == "audio/wav"
     assert client.post(f"/songs/{vid}/karaoke", json={"shift": 99}).status_code == 400
+    notes = client.get(f"/songs/{vid}/notes")
+    assert notes.status_code == 200, notes.text
+    v = notes.json()
+    assert len(v["part"]["notes"]) == 300                    # 15 s at 20 points per second
+    assert v["histogram"] and v["high_note"] == st["section"]["high_note"]
+    assert abs(len(v["overview"]["notes"]) / v["overview"]["fps"] - v["duration_s"]) < 1
+    assert client.get("/songs/abcdefghij1/notes").status_code == 409
 
 
 @needs_song
@@ -71,6 +106,9 @@ def test_recording_gives_key():
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["shift"] == -3 and "Key -3" in body["room_hint"]
+    ov = body["overlay"]
+    assert ov["t0"] <= 0 and ov["part_s"] == 15 and len(ov["user"]) > 50
+    assert all(ov["t0"] <= t <= ov["t0"] + len(ov["singer"]) / ov["fps"] for t, _ in ov["user"])
     empty = client.post(f"/songs/{vid}/recording", files={"file": ("rec.webm", b"x" * 10, "audio/webm")})
     assert empty.status_code == 400
 

@@ -158,6 +158,37 @@ audio { width: 100%; margin: 10px 0 4px; color-scheme: dark; }
 .row3 button { padding: 11px 6px; }
 .row3 .ok { background: rgba(127, 224, 166, .14); border-color: rgba(127, 224, 166, .5); color: var(--good); font-weight: 700; }
 
+/* ---------- live steps while the song is prepared ---------- */
+.psteps { list-style: none; padding: 0; margin: 12px 0 4px; display: flex; flex-direction: column; gap: 12px; }
+.pstep { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: start; }
+.pmark {
+  width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  font-size: .8125rem; font-weight: 800; border: 1px solid var(--line); color: var(--muted);
+}
+.pstep.running .pmark { border-color: var(--wipe); color: var(--wipe); box-shadow: 0 0 0 4px rgba(255, 95, 174, .12); }
+.pstep.done .pmark { background: var(--good); border-color: var(--good); color: #0f2a1b; }
+.pstep.todo .pbody { opacity: .55; }
+.ptitle { font-weight: 700; }
+.pdetail { color: var(--muted); font-size: .8125rem; line-height: 1.4; }
+.ptime { font-size: .8125rem; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 3px; white-space: nowrap; }
+.pstep.running .ptime { color: var(--wipe); }
+/* the running step "sings": its title wipes from left to right, again and again */
+.ptitle.singing { animation: sing 1.8s ease-in-out infinite; }
+
+/* ---------- note charts ---------- */
+.chart { width: 100%; margin-top: 10px; }
+.chart svg { display: block; overflow: visible; }
+.axis { font-family: var(--font); font-size: 10px; fill: var(--muted); }
+.axis.strong { fill: var(--lyric); font-weight: 700; }
+.axis.hi { fill: var(--wipe); font-weight: 800; }
+.chart-cap { color: var(--muted); font-size: .8125rem; line-height: 1.45; margin-top: 6px; }
+.chart-cap b { color: var(--lyric); }
+.verify { text-align: left; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: .8125rem; margin-top: 8px; }
+.swatch { display: inline-block; vertical-align: middle; }
+.swatch.line { width: 18px; height: 4px; border-radius: 2px; background: var(--wipe); opacity: .75; }
+.swatch.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--key); margin-left: 6px; }
+
 footer { margin-top: 36px; text-align: center; color: #8d83b3; font-size: .8125rem; }
 
 @media (max-width: 420px) {
@@ -170,5 +201,6 @@ footer { margin-top: 36px; text-align: center; color: #8d83b3; font-size: .8125r
 
 @media (prefers-reduced-motion: reduce) {
   .hero { animation: none; --p: 100%; }
+  .ptitle.singing { animation: none; --p: 100%; }
   .progress-line, .meter > div { transition: none; }
 }

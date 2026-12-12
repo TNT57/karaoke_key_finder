@@ -12,8 +12,11 @@ import {
   pollUntilReady,
   SearchResult,
   Section,
+  SongView,
   STEP_TEXT,
+  PREPARE_STEPS,
 } from "@/lib/api";
+import { OverlayChart, PartChart, SongOverview } from "@/components/NoteCharts";
 
 type Screen = "pick" | "choose" | "processing" | "record" | "result" | "player" | "quick-shift" | "quick-player";
 
@@ -40,6 +43,18 @@ export default function Home() {
   const [ks, setKs] = useState<KaraokeSourceResult | null>(null);
   const [ksBusy, setKsBusy] = useState<string | null>(null);
   const [quickReady, setQuickReady] = useState(false);
+  const [notes, setNotes] = useState<SongView | null>(null);
+  // Elapsed seconds of the step that is running now (ticks on the processing screen).
+  const [stepStart, setStepStart] = useState<{ step: string | null; t: number }>({ step: null, t: 0 });
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (status?.step !== stepStart.step) setStepStart({ step: status?.step ?? null, t: Date.now() });
+  }, [status?.step, stepStart.step]);
+  useEffect(() => {
+    if (screen !== "processing") return;
+    const id = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [screen]);
   const cancel = useRef({ cancelled: false });
 
   useEffect(() => {
@@ -53,6 +68,7 @@ export default function Home() {
     setVideo(null);
     setStatus(null);
     setSection(null);
+    setNotes(null);
     setError(null);
     setResult(null);
     setShift(0);
@@ -70,8 +86,24 @@ export default function Home() {
     const sig = cancel.current;
     try {
       await api.startSong(video.video_id);
-      const st = await pollUntilReady(() => api.songStatus(video.video_id), setStatus, 1500, sig);
+      const st = await pollUntilReady(
+        async () => {
+          const s = await api.songStatus(video.video_id);
+          if (s.state === "none") await api.startSong(video.video_id); // backend restarted: start again
+          return s;
+        },
+        setStatus,
+        1000,
+        sig,
+      );
       setSection(st.section ?? null);
+      try {
+        setNotes(await api.songNotes(video.video_id));
+      } catch {
+        setNotes(null); // charts are extra; the flow still works without them
+      }
+      if (st.steps?.length) await new Promise((r) => setTimeout(r, 900)); // let the last ✓ be seen
+      if (sig.cancelled) return;
       setScreen("record");
     } catch (e) {
       if ((e as Error).message !== "cancelled") setError((e as Error).message);
@@ -87,7 +119,16 @@ export default function Home() {
     const sig = cancel.current;
     try {
       await api.startQuick(video.video_id);
-      await pollUntilReady(() => api.quickStatus(video.video_id), setStatus, 1500, sig);
+      await pollUntilReady(
+        async () => {
+          const s = await api.quickStatus(video.video_id);
+          if (s.state === "none") await api.startQuick(video.video_id); // backend restarted: start again
+          return s;
+        },
+        setStatus,
+        1500,
+        sig,
+      );
       setQuickReady(true);
     } catch (e) {
       if ((e as Error).message !== "cancelled") setError((e as Error).message);
@@ -199,14 +240,43 @@ export default function Home() {
 
       {screen === "processing" && !error && (
         <div className="card" role="status" aria-live="polite">
-          <p
-            className="progress-line wipe"
-            style={{ ["--p" as string]: `${Math.round((status?.progress ?? 0) * 100)}%` }}
-          >
-            {STEP_TEXT[status?.step ?? "waiting"] ?? status?.step}
-          </p>
-          <p className="progress-pct">{Math.round((status?.progress ?? 0) * 100)}%</p>
-          <p className="muted small" style={{ marginTop: 12 }}>
+          <h3>Getting the song ready</h3>
+          {(!status || status.state === "queued" || status.step === "waiting") && (
+            <p className="muted small">{STEP_TEXT.waiting}</p>
+          )}
+          <ol className="psteps">
+            {PREPARE_STEPS.map((p, i) => {
+              const s = status?.steps?.find((x) => x.name === p.name);
+              const state = status?.state === "ready" ? "done" : s?.state ?? "todo";
+              const secs = s?.seconds;
+              const time =
+                state === "done"
+                  ? secs == null
+                    ? ""
+                    : secs < 0.5
+                      ? "already saved"
+                      : `${Math.round(secs)} s`
+                  : state === "running"
+                    ? `${Math.max(0, Math.floor((now - stepStart.t) / 1000))} s`
+                    : "";
+              return (
+                <li key={p.name} className={`pstep ${state}`}>
+                  <span className="pmark" aria-hidden>
+                    {state === "done" ? "✓" : i + 1}
+                  </span>
+                  <div className="pbody">
+                    <div className={state === "running" ? "ptitle wipe singing" : "ptitle"}>{p.title}</div>
+                    <div className="pdetail">{p.detail}</div>
+                  </div>
+                  <span className="ptime">{time}</span>
+                </li>
+              );
+            })}
+          </ol>
+          <div className="meter" aria-hidden>
+            <div style={{ width: `${Math.round((status?.progress ?? 0) * 100)}%` }} />
+          </div>
+          <p className="muted small" style={{ marginTop: 10 }}>
             About 1 minute the first time. Next time this song is instant.
           </p>
         </div>
@@ -219,6 +289,23 @@ export default function Home() {
           highNote={section?.high_note}
           busy={busy}
           onUse={sendRecording}
+          chart={
+            notes
+              ? (ph) => (
+                  <>
+                    <SongOverview view={notes} />
+                    <p className="chart-cap">The whole song. The pink box is the part you will sing.</p>
+                    <PartChart view={notes} playhead={ph} />
+                    <p className="chart-cap">
+                      The pink line is the melody. The bars show how long each note is held. Highest note held:{" "}
+                      <b>{notes.high_note}</b>
+                      {notes.top_note && notes.top_note !== notes.high_note ? `, with short notes up to ${notes.top_note}` : ""}.
+                      {notes.low_note ? ` Lowest: ${notes.low_note}.` : ""}
+                    </p>
+                  </>
+                )
+              : undefined
+          }
         />
       )}
 
@@ -243,6 +330,25 @@ export default function Home() {
                   {m}
                 </p>
               ))}
+            </div>
+          )}
+          {result.overlay && result.overlay.user.length > 0 && (
+            <div className="verify">
+              <h3>Check it yourself</h3>
+              <OverlayChart overlay={result.overlay} />
+              <p className="legend">
+                <span className="swatch line" aria-hidden /> The singer
+                <span className="swatch dot" aria-hidden /> You,{" "}
+                {result.shift === 0
+                  ? "as you sang"
+                  : `moved ${Math.abs(result.shift)} step${Math.abs(result.shift) > 1 ? "s" : ""} ${result.shift < 0 ? "up" : "down"}`}
+              </p>
+              <p className="chart-cap">
+                {result.shift === 0
+                  ? "Your notes are drawn on the singer's melody."
+                  : `Your notes are moved into the singer's key, then drawn on the singer's melody.`}{" "}
+                If the blue dots sit on the pink line, the key is right. Octaves do not matter.
+              </p>
             </div>
           )}
           <p className="small room-hint">{result.room_hint}</p>

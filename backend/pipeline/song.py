@@ -13,7 +13,7 @@ from typing import Callable
 
 import numpy as np
 
-from . import audio, compare, download, pitch, section, separate, shift
+from . import audio, compare, download, pitch, section, separate, shift, view
 from .paths import song_dir
 
 MAX_SHIFT = 12
@@ -91,7 +91,10 @@ def analyze(video_id: str, recording: Path, keep: bool = True) -> dict:
     wav = rec_dir / f"rec_{stamp}.wav"
     audio.to_wav(recording, wav, sr=pitch.SR, channels=1)
     user = pitch.pitch_from_file(wav)
-    result = compare.compare(singer_part(video_id), user)
+    midi = pitch.singer_pitch(folder)
+    sec = json.loads((folder / "section.json").read_text(encoding="utf-8"))
+    result = compare.compare(section.singer_part(midi, sec), user)
+    result["overlay"] = view.overlay(midi, sec, result.pop("aligned_user"))
     result["messages"] = [compare.REASON_TEXT[r] for r in result["reasons"]]
     result["recording"] = wav.name
     if keep:  # kept for calibrating the thresholds on real voices (data/ is gitignored)

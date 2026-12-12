@@ -94,6 +94,7 @@ If the laptop's Wi-Fi IP changes, run `scripts\make_cert.ps1` again.
 - Sing the words (or "la la") with a steady, clear voice. Whispering and talking do not work.
 - Wired earphones are better than Bluetooth for listening.
 - "Low confidence" means: please sing again. Then use **Too high / Just right / Too low** on the player to fine-tune.
+- **Check the charts.** Before you sing, the note chart shows the melody of the part and how long each note is held. If the pink line jumps to a strange high note that you do not hear in the song, it is probably a backing voice. After you sing, "Check it yourself" draws your notes (blue dots, moved by your key) on the singer's line (pink). If the dots sit on the line, the key is right.
 
 **The karaoke room hint** ("press Key ▼ 3 times") is only true if the room's version is in the original singer's key.
 

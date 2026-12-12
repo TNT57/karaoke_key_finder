@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 
 const MAX_SECONDS = 20;
 const MIME_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
@@ -17,11 +17,23 @@ type Props = {
   highNote?: string;
   busy: boolean;
   onUse: (blob: Blob, filename: string) => void;
+  /** Optional chart of the part; gets the clip's play position (seconds) for a moving line. */
+  chart?: (playhead: number | null) => ReactNode;
 };
 
 /** Step 6: play the hard part once, then the user sings it ALONE (nothing plays while recording). */
-export default function Recorder({ clipUrl, highNote, busy, onUse }: Props) {
+export default function Recorder({ clipUrl, highNote, busy, onUse, chart }: Props) {
   const clipRef = useRef<HTMLAudioElement>(null);
+  const [playhead, setPlayhead] = useState<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  function followClip() {
+    const a = clipRef.current;
+    if (!a) return;
+    setPlayhead(a.currentTime);
+    if (!a.paused && !a.ended) rafRef.current = requestAnimationFrame(followClip);
+  }
+  useEffect(() => () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); }, []);
   const recRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -112,10 +124,24 @@ export default function Recorder({ clipUrl, highNote, busy, onUse }: Props) {
         <h3>
           <span className="step-num">1</span>Listen to this part once
         </h3>
-        <p className="muted small">
-          This is the hardest part of the song{highNote ? ` (highest note about ${highNote})` : ""}.
-        </p>
-        <audio ref={clipRef} src={clipUrl} controls preload="auto" onPlay={() => setListened(true)} />
+        {!chart && (
+          <p className="muted small">
+            This is the hardest part of the song{highNote ? ` (highest note about ${highNote})` : ""}.
+          </p>
+        )}
+        {chart?.(playhead)}
+        <audio
+          ref={clipRef}
+          src={clipUrl}
+          controls
+          preload="auto"
+          onPlay={() => {
+            setListened(true);
+            followClip();
+          }}
+          onSeeked={followClip}
+          onEnded={() => setPlayhead(null)}
+        />
       </div>
 
       <div className="card">

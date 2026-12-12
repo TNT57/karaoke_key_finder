@@ -7,25 +7,43 @@ The Next.js frontend forwards /api/* here (rewrites), so the phone uses one addr
 Long work (download + split, key shift, karaoke-source check) runs as background jobs:
 the browser starts a job, then asks again until it is "ready". One heavy job at a time.
 """
+import itertools
+import queue
 import re
 import shutil
 import tempfile
 import threading
+import time
 import traceback
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from pipeline import download, karaoke_source, shift, song
+from pipeline import download, karaoke_source, shift, song, view
 from pipeline.paths import song_dir
 
 app = FastAPI(title="Karaoke Key Finder")
 
 HEAVY = threading.Lock()                       # one heavy job at a time (GPU has 4 GB)
-WORKER = ThreadPoolExecutor(max_workers=1)     # background jobs run one after another
+# Background jobs run one after another. Priority 0 = asked for by the user (prepare a song, make the
+# track they want to hear); priority 1 = prefetch of the ±1 tracks. A new song never waits behind
+# queued prefetches (it can still wait for the one job that is already running).
+TASKS: queue.PriorityQueue = queue.PriorityQueue()
+_SEQ = itertools.count()
+
+
+def _worker():
+    while True:
+        _, _, run = TASKS.get()
+        try:
+            run()
+        finally:
+            TASKS.task_done()
+
+
+threading.Thread(target=_worker, daemon=True, name="kkf-worker").start()
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -36,7 +54,7 @@ MAX_UPLOAD = 20 * 1024 * 1024
 def _job(key: str) -> dict | None:
     with JOBS_LOCK:
         j = JOBS.get(key)
-        return dict(j) if j else None
+        return {k: v for k, v in j.items() if not k.startswith("_")} if j else None
 
 
 def _update(key: str, **kw) -> None:
@@ -44,16 +62,14 @@ def _update(key: str, **kw) -> None:
         JOBS.setdefault(key, {}).update(kw)
 
 
-def _start(key: str, fn, *args) -> dict:
-    """Start a background job unless it is already queued/running. Returns its state."""
-    with JOBS_LOCK:
-        j = JOBS.get(key)
-        if j and j["state"] in ("queued", "running"):
-            return dict(j)
-        JOBS[key] = {"state": "queued", "step": "waiting", "progress": 0.0, "error": None, "result": None}
-
+def _start(key: str, fn, *args, low: bool = False) -> dict:
+    """Start a background job unless it is already queued/running. Returns its state.
+    low=True: prefetch work that any user-requested job may jump ahead of."""
     def run():
-        _update(key, state="running")
+        with JOBS_LOCK:
+            if JOBS.get(key, {}).get("state") != "queued":
+                return                      # already done by an earlier copy of this job
+            JOBS[key]["state"] = "running"
         try:
             with HEAVY:
                 result = fn(key, *args)
@@ -62,8 +78,19 @@ def _start(key: str, fn, *args) -> dict:
             traceback.print_exc()
             _update(key, state="error", error=str(e) or e.__class__.__name__)
 
-    WORKER.submit(run)
-    return _job(key)
+    with JOBS_LOCK:
+        j = JOBS.get(key)
+        if j and j["state"] in ("queued", "running"):
+            if j["state"] == "queued" and j.get("low") and not low:
+                # The user now wants a track that was only a prefetch: queue it again at the front.
+                # run() checks the state, so whichever copy comes first does the work, once.
+                j["low"] = False
+                TASKS.put((0, next(_SEQ), j["_run"]))
+            return {k: v for k, v in j.items() if not k.startswith("_")}
+        JOBS[key] = {"state": "queued", "step": "waiting", "progress": 0.0, "error": None, "result": None,
+                     "low": low, "_run": run}
+        TASKS.put((1 if low else 0, next(_SEQ), run))
+        return {k: v for k, v in JOBS[key].items() if not k.startswith("_")}
 
 
 def _check_id(video_id: str) -> str:
@@ -101,7 +128,20 @@ class SongIn(BaseModel):
 
 
 def _prepare_job(key: str, video_id: str):
-    return song.prepare(video_id, progress=lambda step, frac: _update(key, step=step, progress=round(frac, 3)))
+    """Also keeps a list of steps with their times, so the website can show what is happening."""
+    steps: list[dict] = []
+    t_last = [time.time()]
+
+    def progress(step: str, frac: float):
+        now = time.time()
+        if steps and steps[-1]["state"] == "running":
+            steps[-1].update(state="done", seconds=round(now - t_last[0], 1))
+        if step != "ready":
+            steps.append({"name": step, "state": "running", "seconds": None})
+        t_last[0] = now
+        _update(key, step=step, progress=round(frac, 3), steps=[dict(s) for s in steps])
+
+    return song.prepare(video_id, progress=progress)
 
 
 def _quick_job(key: str, video_id: str):
@@ -115,6 +155,7 @@ def _status(key: str, ready_check, ready_data) -> dict:
             return {"state": "ready", "step": "ready", "progress": 1.0, "error": None, **ready_data()}
         return {"state": "none", "step": None, "progress": 0.0, "error": None}
     out = {k: j[k] for k in ("state", "step", "progress", "error")}
+    out["steps"] = j.get("steps", [])
     if j["state"] == "ready":
         out.update(ready_data())
     return out
@@ -157,6 +198,15 @@ def quick_status(video_id: str):
     vid = _check_id(video_id)
     return _status(f"quick:{vid}", lambda: (song_dir(vid) / "original.wav").exists(),
                    lambda: {"meta": download.read_meta(vid)})
+
+
+@app.get("/songs/{video_id}/notes")
+def song_notes(video_id: str):
+    """Chart data: whole-song note line, the chosen part's notes, and seconds per note."""
+    vid = _check_id(video_id)
+    if not song.is_prepared(vid):
+        raise HTTPException(409, "Song not prepared yet.")
+    return view.song_view(vid)
 
 
 @app.get("/songs/{video_id}/section_clip")
@@ -243,7 +293,7 @@ def _karaoke_job(key: str, vid: str, s: int, source: str, prefetch: bool):
     if prefetch:  # make ±1 in the background so the −/+ buttons are instant
         for n in (s - 1, s + 1):
             if abs(n) <= song.MAX_SHIFT and not _karaoke_path(vid, n, source).exists():
-                _start(f"karaoke:{vid}:{source}:{n}", _karaoke_job, vid, n, source, False)
+                _start(f"karaoke:{vid}:{source}:{n}", _karaoke_job, vid, n, source, False, low=True)
     return {"file": p.name}
 
 
@@ -266,7 +316,7 @@ def start_karaoke(video_id: str, body: KaraokeIn):
             # cached; still make sure the neighbours get made
             for n in (s - 1, s + 1):
                 if abs(n) <= song.MAX_SHIFT and not _karaoke_path(vid, n, source).exists():
-                    _start(f"karaoke:{vid}:{source}:{n}", _karaoke_job, vid, n, source, False)
+                    _start(f"karaoke:{vid}:{source}:{n}", _karaoke_job, vid, n, source, False, low=True)
             return {"state": "ready", "progress": 1.0, "error": None, **extra}
     j = _job(key)
     if j and j["state"] == "error":

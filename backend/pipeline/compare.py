@@ -42,16 +42,48 @@ def circ_dist(a, b):
     return np.abs(circ(np.asarray(a, float) - np.asarray(b, float)))
 
 
-def downsample(midi: np.ndarray, factor: int = DOWN) -> np.ndarray:
-    """10 ms frames -> 50 ms frames (median), drop silent frames."""
+def blocks(midi: np.ndarray, factor: int = DOWN) -> np.ndarray:
+    """10 ms frames -> blocks of `factor` frames (median). Silent blocks stay NaN."""
     midi = np.asarray(midi, dtype=float)
     n = len(midi) // factor * factor
     if n == 0:
         return np.array([])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN blocks -> NaN (silent)
-        m = np.nanmedian(midi[:n].reshape(-1, factor), axis=1)
-    return m[np.isfinite(m)]
+        return np.nanmedian(midi[:n].reshape(-1, factor), axis=1)
+
+
+def _voiced_blocks(midi: np.ndarray, factor: int = DOWN) -> tuple[np.ndarray, np.ndarray]:
+    """50 ms frames with silence dropped, plus each kept frame's block index (for timing)."""
+    m = blocks(midi, factor)
+    idx = np.flatnonzero(np.isfinite(m))
+    return m[idx], idx
+
+
+def downsample(midi: np.ndarray, factor: int = DOWN) -> np.ndarray:
+    """10 ms frames -> 50 ms frames (median), drop silent frames."""
+    return _voiced_blocks(midi, factor)[0]
+
+
+def align_user(s50: np.ndarray, s_idx: np.ndarray, u50: np.ndarray, k: int, fps: int = 100) -> list:
+    """For the chosen shift k, follow the DTW path and put the user's notes on the singer's timeline,
+    moved into the singer's key (user - k) and folded to the singer's octave.
+    Returns [[seconds from the start of the singer array, midi], ...] — one point per singer frame.
+    If the notes sit on the singer's line, the shift is right (a visual check of the result)."""
+    import librosa
+    C = np.minimum(np.abs(circ(u50[:, None] - s50[None, :] - k)), CAP)
+    _, wp = librosa.sequence.dtw(C=C, subseq=True)
+    if C.shape[0] > C.shape[1]:
+        # librosa 1.0.1 flips the path's columns when C has more rows than columns (it assumes it
+        # transposed C itself, but it does not when C is given). Flip back to (user i, singer j).
+        wp = wp[:, ::-1]
+    per_j: dict[int, list[float]] = {}
+    for i, j in wp[::-1]:
+        v = u50[i] - k
+        v += 12.0 * np.round((s50[j] - v) / 12.0)          # octave-free: same octave as the singer
+        per_j.setdefault(int(j), []).append(float(v))
+    return [[round(float(s_idx[j]) * DOWN / fps, 2), round(float(np.median(vs)), 2)]
+            for j, vs in sorted(per_j.items())]
 
 
 def dtw_costs(singer50: np.ndarray, user50: np.ndarray) -> np.ndarray:
@@ -84,14 +116,14 @@ def compare(singer_midi: np.ndarray, user_midi: np.ndarray, fps: int = 100) -> d
     singer_midi = np.asarray(singer_midi, float)
     user_midi = np.asarray(user_midi, float)
     user_voiced_s = float(np.isfinite(user_midi).sum()) / fps
-    s50, u50 = downsample(singer_midi), downsample(user_midi)
+    (s50, s_idx), u50 = _voiced_blocks(singer_midi), downsample(user_midi)
 
     if len(s50) < 20:
         raise ValueError("Singer section has almost no singing — cannot compare.")
     if len(u50) < 10:
         return {"shift": 0, "confident": False, "best_score": None, "gap": None,
                 "method_b_shift": None, "user_voiced_s": round(user_voiced_s, 1),
-                "costs": {}, "reasons": ["too_little_singing"]}
+                "costs": {}, "reasons": ["too_little_singing"], "aligned_user": []}
 
     costs = dtw_costs(s50, u50)
     order = np.argsort(costs)
@@ -119,6 +151,7 @@ def compare(singer_midi: np.ndarray, user_midi: np.ndarray, fps: int = 100) -> d
         "user_voiced_s": round(user_voiced_s, 1),
         "costs": {int(k): round(float(c), 3) for k, c in zip(SHIFTS, costs)},
         "reasons": reasons,
+        "aligned_user": align_user(s50, s_idx, u50, shift, fps),
     }
 
 

@@ -32,6 +32,29 @@ def test_downsample_drops_silence():
     np.testing.assert_allclose(downsample(m), [60, 62])
 
 
+@pytest.mark.parametrize("part,tempo", [(0.5, 1.1), (1.0, 0.7)])  # user shorter / longer than the singer
+def test_aligned_user_sits_on_singer_line(part, tempo):
+    """The 'check it yourself' chart: user notes moved by the found shift land on the singer's melody,
+    at valid times, whichever of the two recordings is longer (librosa flips the path when N > M)."""
+    from pipeline.compare import DOWN, blocks
+    rng = np.random.default_rng(3)
+    singer = render(rng, BALLAD)
+    s20 = blocks(singer)
+    notes = BALLAD[: max(4, int(len(BALLAD) * part))]
+    for k in (-3, 2):
+        user = render(rng, [(n + k - 12, d) for n, d in notes], tempo=tempo)
+        r = compare(singer, user)
+        assert r["shift"] == k
+        pts = r["aligned_user"]
+        assert len(pts) > 20
+        idx = np.array([round(t * 100 / DOWN) for t, _ in pts])
+        assert idx.min() >= 0 and idx.max() < len(s20), "times outside the singer's span"
+        ref = s20[idx]
+        ok = np.isfinite(ref)
+        err = np.abs(np.array([m for _, m in pts])[ok] - ref[ok])
+        assert np.mean(err < 0.5) >= 0.85, f"only {np.mean(err < 0.5):.0%} on the line"
+
+
 def test_method_b_exact_on_clean_ballad():
     rng = np.random.default_rng(0)
     singer = render(rng, BALLAD)
