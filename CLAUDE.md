@@ -6,8 +6,9 @@
 Phases 0–3 are built: pipeline + CLI + tests (all pass; 36/36 real-song cases), FastAPI backend, Next.js website
 ("karaoke room screen" design), HTTPS for phones (`scripts/start.ps1 -Phone`). Tested end to end in a browser with a
 fake microphone (singer shifted −3 → answer −3, confident) and Quick mode (−2 track in ~50 s).
-**Not done:** Nathan's real singing test (decision gate, 5 songs + 20-s voice check), Wi-Fi → Private, firewall rule,
+**Not done:** Nathan's real singing test (decision gate, 5 songs + 20-s voice check),
 confidence thresholds calibrated on real recordings (Method B rule kept as the spec says; see README "Tips").
+(Done 2026-12-13: home Wi-Fi "EXETEL 9EE1E8 2.4G" set to Private; firewall rule "Karaoke Key Finder" allows TCP 3443 on Private networks only.)
 How to run: README.md.
 
 ### Handover notes from 2026-12-11 (older)
@@ -347,3 +348,5 @@ Must work on a phone browser on the same Wi-Fi as the laptop:
 - Phone mic needs HTTPS (browsers block the mic on plain `http://`, except `localhost`).
 - Thumbnail search and "shift an existing karaoke track" are Nathan's ideas (added to the plan).
 - Quick mode (Nathan's idea): shift a karaoke video the user already chose by a number they pick. Most common real use; cheap because it reuses `download.py` + `shift.py`.
+
+**2026-12-13 — the highest part can be a wordless ad-lib.** Nathan found it on "Đừng hỏi em" (Mỹ Tâm): 3:24–3:39 is "ngân" with no lyrics. Tested an automatic "lyrics check" (vocal onsets per second) on 12 songs: it caught the ad-libs in "Đại minh tinh" and "Hoa nở không màu" but missed "Đừng hỏi em" (a long ngân looks like one long held word), and it moved the part in other songs too. Too fragile → not shipped. Instead: section.json keeps the top 3 non-overlapping high parts (`candidates`), and the website lets the user tap another part (`POST /songs/{id}/section`). A reliable automatic fix would need lyric transcription (e.g. Whisper) — ask first.

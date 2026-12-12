@@ -93,6 +93,28 @@ def test_prepared_song_flow():
 
 
 @needs_song
+def test_user_can_pick_another_part():
+    vid = SONGS[0]
+    v = client.get(f"/songs/{vid}/notes").json()
+    first = v["section"]
+    cands = first["candidates"]
+    assert len(cands) >= 2 and cands[0]["start_s"] == first["start_s"]
+    try:
+        r = client.post(f"/songs/{vid}/section", json={"start_s": cands[1]["start_s"]})
+        assert r.status_code == 200, r.text
+        v2 = r.json()
+        assert v2["section"]["start_s"] == cands[1]["start_s"] and v2["section"]["chosen_by_user"]
+        assert v2["part"]["start_s"] == cands[1]["start_s"] and len(v2["part"]["notes"]) == 300
+        assert v2["section"]["candidates"] == cands                  # the list stays the same
+        assert client.get(f"/songs/{vid}/status").json()["section"]["start_s"] == cands[1]["start_s"]
+        assert client.post(f"/songs/{vid}/section", json={"start_s": -1}).status_code == 422
+        assert client.post("/songs/abcdefghij1/section", json={"start_s": 0}).status_code == 409
+    finally:  # other tests use this song's section: put the first part back
+        client.post(f"/songs/{vid}/section", json={"start_s": first["start_s"]})
+    assert client.get(f"/songs/{vid}/notes").json()["section"]["start_s"] == first["start_s"]
+
+
+@needs_song
 def test_recording_gives_key():
     vid = SONGS[0]
     sec = json.loads((SONGS_DIR / vid / "section.json").read_text(encoding="utf-8"))

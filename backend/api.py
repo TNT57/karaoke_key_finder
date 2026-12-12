@@ -200,6 +200,23 @@ def quick_status(video_id: str):
                    lambda: {"meta": download.read_meta(vid)})
 
 
+class PartIn(BaseModel):
+    start_s: float
+
+
+@app.post("/songs/{video_id}/section")
+def choose_section(video_id: str, body: PartIn):
+    """The user picked another part to sing (the highest part is sometimes a wordless ad-lib).
+    Returns the new chart data; the section clip and the next comparison use this part."""
+    vid = _check_id(video_id)
+    if not song.is_prepared(vid):
+        raise HTTPException(409, "Song not prepared yet.")
+    if not (0 <= body.start_s < 24 * 3600):
+        raise HTTPException(422, "start_s out of range.")
+    song.choose_part(vid, body.start_s)
+    return view.song_view(vid)
+
+
 @app.get("/songs/{video_id}/notes")
 def song_notes(video_id: str):
     """Chart data: whole-song note line, the chosen part's notes, and seconds per note."""

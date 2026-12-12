@@ -20,6 +20,8 @@ import { OverlayChart, PartChart, SongOverview } from "@/components/NoteCharts";
 
 type Screen = "pick" | "choose" | "processing" | "record" | "result" | "player" | "quick-shift" | "quick-player";
 
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
 function cleanTitle(t: string) {
   return t
     .replace(/\(.*?\)|\[.*?\]|「.*?」/g, " ")
@@ -132,6 +134,21 @@ export default function Home() {
       setQuickReady(true);
     } catch (e) {
       if ((e as Error).message !== "cancelled") setError((e as Error).message);
+    }
+  }
+
+  // ---- The highest part is sometimes an ad-lib with no words: let the user sing another part
+  const [partBusy, setPartBusy] = useState(false);
+  async function pickPart(start_s: number) {
+    if (!video) return;
+    setPartBusy(true);
+    setError(null);
+    try {
+      setNotes(await api.choosePart(video.video_id, start_s));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPartBusy(false);
     }
   }
 
@@ -285,7 +302,8 @@ export default function Home() {
       {/* Screen 2: listen + record */}
       {screen === "record" && video && (
         <Recorder
-          clipUrl={api.sectionClipUrl(video.video_id)}
+          key={notes?.section.start_s ?? "clip"}
+          clipUrl={api.sectionClipUrl(video.video_id, notes?.section.start_s)}
           highNote={section?.high_note}
           busy={busy}
           onUse={sendRecording}
@@ -295,6 +313,30 @@ export default function Home() {
                   <>
                     <SongOverview view={notes} />
                     <p className="chart-cap">The whole song. The pink box is the part you will sing.</p>
+                    {(notes.section.candidates?.length ?? 0) > 1 && (
+                      <div className="parts">
+                        <p className="chart-cap">
+                          Does this part have no words (only &quot;aaa&quot; or &quot;hú&quot;)? Sing another high part:
+                        </p>
+                        <div className="part-btns" role="group" aria-label="Choose the part to sing">
+                          {notes.section.candidates!.map((c) => {
+                            const on = Math.abs(c.start_s - notes.section.start_s) < 1;
+                            return (
+                              <button
+                                key={c.start_s}
+                                className={on ? "part on" : "part"}
+                                aria-pressed={on}
+                                disabled={partBusy || busy || on}
+                                onClick={() => pickPart(c.start_s)}
+                              >
+                                {mmss(c.start_s)}–{mmss(c.end_s)} <span>up to {c.high_note}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {partBusy && <p className="chart-cap">Cutting the new part…</p>}
+                      </div>
+                    )}
                     <PartChart view={notes} playhead={ph} />
                     <p className="chart-cap">
                       The pink line is the melody. The bars show how long each note is held. Highest note held:{" "}

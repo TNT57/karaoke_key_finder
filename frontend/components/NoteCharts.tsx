@@ -96,6 +96,12 @@ export function SongOverview({ view }: { view: SongView }) {
               <rect x={bx0} y={0} width={bx1 - bx0} height={H} />
             </clipPath>
           </defs>
+          {(s.candidates ?? [])
+            .filter((c) => Math.abs(c.start_s - s.start_s) >= 1)
+            .map((c) => (
+              <rect key={c.start_s} x={x(c.start_s)} y={0} width={Math.max(2, x(c.end_s) - x(c.start_s))} height={H - padB}
+                rx={3} fill="none" stroke="var(--muted)" strokeDasharray="3 3" />
+            ))}
           <rect x={bx0} y={0} width={Math.max(2, bx1 - bx0)} height={H - padB} rx={3} fill="rgba(255,95,174,.16)" stroke="var(--wipe)" />
           <path d={path} fill="none" stroke="rgba(179,169,212,.6)" strokeWidth={1.2} strokeLinejoin="round" />
           <path d={path} fill="none" stroke="var(--wipe)" strokeWidth={1.6} strokeLinejoin="round" clipPath={`url(#${clip})`} />

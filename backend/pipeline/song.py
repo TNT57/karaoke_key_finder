@@ -73,6 +73,15 @@ def prepare_quick(video_id: str, progress: Progress = _noop) -> dict:
     return {"video_id": video_id, "meta": download.read_meta(video_id)}
 
 
+def choose_part(video_id: str, start_s: float) -> dict:
+    """The user picked another 15 s part to sing (e.g. the highest one is a wordless ad-lib).
+    Rewrites section.json + section_clip.wav; the next recording is compared with this part."""
+    if not is_prepared(video_id):
+        raise RuntimeError("Song not prepared yet.")
+    folder = song_dir(video_id)
+    return section.choose_section(folder, pitch.singer_pitch(folder), start_s)
+
+
 def singer_part(video_id: str) -> np.ndarray:
     folder = song_dir(video_id)
     midi = pitch.singer_pitch(folder)

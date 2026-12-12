@@ -183,6 +183,18 @@ audio { width: 100%; margin: 10px 0 4px; color-scheme: dark; }
 .axis.hi { fill: var(--wipe); font-weight: 800; }
 .chart-cap { color: var(--muted); font-size: .8125rem; line-height: 1.45; margin-top: 6px; }
 .chart-cap b { color: var(--lyric); }
+.parts { margin: 4px 0 12px; }
+.part-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+button.part {
+  font: inherit; font-size: .875rem; font-weight: 600; color: var(--lyric);
+  background: var(--booth-2); border: 1px dashed var(--muted); border-radius: 999px;
+  padding: 7px 12px; min-height: 36px; cursor: pointer;
+}
+button.part span { color: var(--muted); font-weight: 400; margin-left: 4px; }
+button.part:hover:not(:disabled) { border-color: var(--wipe); }
+button.part:focus-visible { outline: 2px solid var(--key); outline-offset: 2px; }
+button.part.on, button.part.on:disabled { border: 1px solid var(--wipe); background: rgba(255, 95, 174, .16); cursor: default; opacity: 1; }
+button.part:disabled:not(.on) { opacity: .5; cursor: wait; }
 .verify { text-align: left; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: .8125rem; margin-top: 8px; }
 .swatch { display: inline-block; vertical-align: middle; }

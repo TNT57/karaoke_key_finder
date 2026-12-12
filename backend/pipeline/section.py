@@ -32,13 +32,30 @@ def note_name(midi: float) -> str:
 
 def find_section(midi: np.ndarray, window_s: float = WINDOW_S, step_s: float = STEP_S,
                  min_voiced: float = MIN_VOICED) -> dict:
+    return find_candidates(midi, 1, window_s, step_s, min_voiced)[0]
+
+
+def _window(midi: np.ndarray, s: int, win: int) -> dict:
+    """Section dict for the window starting at frame s (same fields as find_section)."""
+    w = midi[s:s + win]
+    ok = w[np.isfinite(w)]
+    score = float(np.percentile(ok, PERCENTILE)) if len(ok) else float("nan")
+    return {"start_s": s / FPS, "end_s": (s + len(w)) / FPS, "score_midi": round(score, 2),
+            "high_note": note_name(score) if len(ok) else "-", "voiced_fraction": round(len(ok) / max(1, len(w)), 3)}
+
+
+def find_candidates(midi: np.ndarray, n: int = 3, window_s: float = WINDOW_S, step_s: float = STEP_S,
+                    min_voiced: float = MIN_VOICED) -> list[dict]:
+    """Up to n high parts that do not overlap, best first. The first one is THE section.
+    Why more than one: the highest part is sometimes an ad-lib ("ngân", "hú") with no words,
+    which the user cannot sing alone. The website lets the user switch to the next one."""
     win, step = int(window_s * FPS), int(step_s * FPS)
-    n = len(midi)
-    if n < win:  # very short song: use all of it
+    total = len(midi)
+    if total < win:  # very short song: use all of it
         starts = [0]
-        win = n
+        win = total
     else:
-        starts = range(0, n - win + 1, step)
+        starts = range(0, total - win + 1, step)
     cands = []  # (score, mean, start, voiced)
     for s in starts:
         w = midi[s:s + win]
@@ -47,20 +64,21 @@ def find_section(midi: np.ndarray, window_s: float = WINDOW_S, step_s: float = S
         if voiced < min_voiced or len(ok) == 0:
             continue
         cands.append((float(np.percentile(ok, PERCENTILE)), float(ok.mean()), s, voiced))
-    best = None
-    if cands:
+    out = []
+    while cands and len(out) < n:
         # The 90th percentile saturates: every window with >= 10% high notes scores the same,
         # so the climax could sit at the very edge of the window. Among windows within
         # TIE_SEMITONES of the best score, take the one with the most high singing (highest mean).
         top = max(c[0] for c in cands)
         score, _, s, voiced = max((c for c in cands if c[0] >= top - TIE_SEMITONES), key=lambda c: c[1])
-        best = {"start_s": s / FPS, "end_s": (s + win) / FPS, "score_midi": round(score, 2),
-                "high_note": note_name(score), "voiced_fraction": round(voiced, 3)}
-    if best is None:
+        out.append({"start_s": s / FPS, "end_s": (s + win) / FPS, "score_midi": round(score, 2),
+                    "high_note": note_name(score), "voiced_fraction": round(voiced, 3)})
+        cands = [c for c in cands if abs(c[2] - s) >= win]      # next part must not overlap
+    if not out:
         if min_voiced > 0.15:   # very sparse vocals: relax once
-            return find_section(midi, window_s, step_s, 0.15)
+            return find_candidates(midi, n, window_s, step_s, 0.15)
         raise RuntimeError("Could not find a sung part in this song (vocals too quiet or missing).")
-    return best
+    return out
 
 
 def singer_part(midi: np.ndarray, section: dict, margin_s: float = MARGIN_S) -> np.ndarray:
@@ -82,15 +100,38 @@ def cut_clip(src_wav: Path, dst_wav: Path, start_s: float, end_s: float, fade_s:
     return audio.save_wav(dst_wav, clip, sr)
 
 
+def _write(js: Path, sec: dict) -> None:
+    tmp = js.with_name("section.part.json")
+    tmp.write_text(json.dumps(sec, indent=2), encoding="utf-8")
+    os.replace(tmp, js)
+
+
 def make_section(song_folder: Path, midi: np.ndarray, force: bool = False) -> dict:
-    """Cached: section.json + section_clip.wav."""
+    """Cached: section.json (the chosen part + 'candidates') + section_clip.wav."""
     song_folder = Path(song_folder)
     js, clip = song_folder / "section.json", song_folder / "section_clip.wav"
     if js.exists() and clip.exists() and not force:
-        return json.loads(js.read_text(encoding="utf-8"))
-    sec = find_section(midi)
+        sec = json.loads(js.read_text(encoding="utf-8"))
+        if "candidates" not in sec:           # saved before candidates existed: add them, keep the choice
+            sec["candidates"] = find_candidates(midi)
+            _write(js, sec)
+        return sec
+    cands = find_candidates(midi)
+    sec = dict(cands[0], candidates=cands)
     cut_clip(song_folder / "original.wav", clip, sec["start_s"], sec["end_s"])
-    tmp = song_folder / "section.part.json"
-    tmp.write_text(json.dumps(sec, indent=2), encoding="utf-8")
-    os.replace(tmp, js)
+    _write(js, sec)
+    return sec
+
+
+def choose_section(song_folder: Path, midi: np.ndarray, start_s: float) -> dict:
+    """The user picked another part (e.g. the highest one is an ad-lib). start_s is clamped to the song."""
+    song_folder = Path(song_folder)
+    js = song_folder / "section.json"
+    old = make_section(song_folder, midi)
+    win = int(WINDOW_S * FPS)
+    s = int(round(float(start_s) * FPS))
+    s = max(0, min(s, max(0, len(midi) - win)))
+    sec = dict(_window(midi, s, win), candidates=old["candidates"], chosen_by_user=True)
+    cut_clip(song_folder / "original.wav", song_folder / "section_clip.wav", sec["start_s"], sec["end_s"])
+    _write(js, sec)
     return sec

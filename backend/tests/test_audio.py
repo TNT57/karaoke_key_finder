@@ -112,6 +112,40 @@ def test_find_section_skips_sparse_windows():
     assert sec["end_s"] <= 41 + 15
 
 
+def test_find_candidates_gives_other_high_parts():
+    """Top parts, best first, never overlapping; the first one equals find_section."""
+    fps = 100
+    midi = np.full(120 * fps, 60.0, np.float32)
+    midi[20 * fps:35 * fps] = 70          # 2nd highest part
+    midi[60 * fps:75 * fps] = 79          # highest (e.g. a wordless ad-lib)
+    midi[95 * fps:110 * fps] = 67         # 3rd
+    c = section.find_candidates(midi, 3)
+    assert [round(x["start_s"]) for x in c] == [60, 20, 95]
+    assert c[0] == section.find_section(midi)
+    for a in c:
+        for b in c:
+            assert a is b or abs(a["start_s"] - b["start_s"]) >= 15
+
+
+def test_choose_section_rewrites_part(tmp_path):
+    import json
+    from pipeline import audio
+    fps, sr = 100, 8000
+    midi = np.full(60 * fps, 60.0, np.float32)
+    midi[30 * fps:45 * fps] = 72
+    audio.save_wav(tmp_path / "original.wav", np.zeros((60 * sr, 2), np.float32), sr)
+    sec = section.make_section(tmp_path, midi)
+    assert round(sec["start_s"]) == 30 and sec["candidates"][0]["start_s"] == sec["start_s"]
+    new = section.choose_section(tmp_path, midi, 2.0)
+    saved = json.loads((tmp_path / "section.json").read_text(encoding="utf-8"))
+    assert saved["start_s"] == 2.0 and saved["end_s"] == 17.0 and saved["chosen_by_user"]
+    assert saved["high_note"] == "C4" and saved["candidates"] == sec["candidates"] == new["candidates"]
+    y, _ = audio.load(tmp_path / "section_clip.wav")
+    assert abs(len(y) / sr - 15) < 0.05
+    late = section.choose_section(tmp_path, midi, 999)            # clamped to the song
+    assert late["end_s"] == 60.0 and late["start_s"] == 45.0
+
+
 def test_parse_video_id():
     vid = "psZ1g9fMfeo"
     for link in [f"https://www.youtube.com/watch?v={vid}", f"https://youtube.com/watch?feature=x&v={vid}&t=1",

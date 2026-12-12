@@ -10,7 +10,16 @@ export type SearchResult = {
   long_video: boolean;
 };
 
-export type Section = { start_s: number; end_s: number; score_midi: number; high_note: string; voiced_fraction: number };
+export type Section = {
+  start_s: number;
+  end_s: number;
+  score_midi: number;
+  high_note: string;
+  voiced_fraction: number;
+  /** Top high parts that do not overlap, best first (the user may switch to one). */
+  candidates?: Section[];
+  chosen_by_user?: boolean;
+};
 
 export type StepInfo = { name: string; state: "running" | "done"; seconds: number | null };
 
@@ -104,7 +113,10 @@ export const api = {
   songStatus: (id: string) => call<JobStatus>(`/songs/${id}/status`),
   startQuick: (video_id: string) => call<{ state: string }>(`/quick`, json({ video_id })),
   quickStatus: (id: string) => call<JobStatus>(`/quick/${id}/status`),
-  sectionClipUrl: (id: string) => `/api/songs/${id}/section_clip`,
+  /** `start` busts the browser cache when the user picks another part. */
+  sectionClipUrl: (id: string, start?: number) =>
+    `/api/songs/${id}/section_clip${start != null ? `?v=${Math.round(start)}` : ""}`,
+  choosePart: (id: string, start_s: number) => call<SongView>(`/songs/${id}/section`, json({ start_s })),
   sendRecording: (id: string, blob: Blob, filename: string) => {
     const fd = new FormData();
     fd.append("file", blob, filename);

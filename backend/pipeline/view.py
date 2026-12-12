@@ -4,14 +4,13 @@ song_view(video_id)   whole-song note line (with the chosen part marked) + the c
                       + how long each note is sung (bar chart)
 overlay(...)          after the user sings: singer's notes + the user's notes moved by the found shift
 """
-import json
 
 import numpy as np
 
 from .compare import DOWN, blocks
 from .paths import song_dir
 from .pitch import FPS, singer_pitch
-from .section import MARGIN_S, note_name
+from .section import MARGIN_S, make_section, note_name
 
 VIEW_FPS = FPS // DOWN          # 20 points per second for the part (50 ms)
 OVERVIEW_FACTOR = 25            # 4 points per second for the whole song
@@ -35,7 +34,7 @@ def note_seconds(midi: np.ndarray) -> list[dict]:
 def song_view(video_id: str) -> dict:
     folder = song_dir(video_id)
     midi = singer_pitch(folder)
-    sec = json.loads((folder / "section.json").read_text(encoding="utf-8"))
+    sec = make_section(folder, midi)        # cached; adds 'candidates' to songs saved before they existed
     a, b = int(sec["start_s"] * FPS), int(sec["end_s"] * FPS)
     part = midi[a:b]
     voiced = part[np.isfinite(part)]
