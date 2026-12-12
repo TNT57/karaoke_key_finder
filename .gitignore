@@ -30,3 +30,4 @@ certs/
 .env.local
 .vscode/
 .idea/
+frontend/AGENTS.md

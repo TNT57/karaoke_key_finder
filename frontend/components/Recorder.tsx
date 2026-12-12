@@ -109,7 +109,9 @@ export default function Recorder({ clipUrl, highNote, busy, onUse }: Props) {
   return (
     <div className="stack">
       <div className="card">
-        <h3>1. Listen to this part once</h3>
+        <h3>
+          <span className="step-num">1</span>Listen to this part once
+        </h3>
         <p className="muted small">
           This is the hardest part of the song{highNote ? ` (highest note about ${highNote})` : ""}.
         </p>
@@ -117,20 +119,26 @@ export default function Recorder({ clipUrl, highNote, busy, onUse }: Props) {
       </div>
 
       <div className="card">
-        <h3>2. Sing it alone</h3>
+        <h3>
+          <span className="step-num">2</span>Sing it alone
+        </h3>
         <p className="small">
-          No music will play. Sing this part in the key that feels <b>natural for YOU</b> — it does not need to
+          No music will play. Sing this part in the key that feels <b>natural for you</b>. It does not need to
           match the singer. A quiet room works best. Up to {MAX_SECONDS} seconds.
         </p>
+        <div style={{ height: 12 }} />
         {!listened && !blob && <p className="muted small">Tip: listen first, then record.</p>}
 
         {!recording ? (
           <button className="primary big" onClick={start} disabled={busy}>
-            ● {blob ? "Record again" : "Record"}
+            <span>
+              <span className="rec-dot" aria-hidden />
+              {blob ? "Record again" : "Record"}
+            </span>
           </button>
         ) : (
           <button className="danger big" onClick={stop}>
-            ■ Done ({Math.floor(seconds)}s / {MAX_SECONDS}s)
+            Stop recording ({Math.floor(seconds)} / {MAX_SECONDS} s)
           </button>
         )}
         {recording && (
@@ -149,7 +157,7 @@ export default function Recorder({ clipUrl, highNote, busy, onUse }: Props) {
               disabled={busy}
               onClick={() => onUse(blob, `recording.${extFor(blob.type)}`)}
             >
-              {busy ? "Listening to your voice…" : "Use this recording →"}
+              {busy ? "Reading your notes…" : "Find my key from this recording"}
             </button>
           </div>
         )}

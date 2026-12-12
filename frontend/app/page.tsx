@@ -133,8 +133,9 @@ export default function Home() {
   return (
     <main>
       <header>
-        <button className="link" onClick={reset} aria-label="Start again">
-          <span className="logo">🎤</span> Karaoke Key Finder
+        <button className="link brand" onClick={reset} aria-label="Karaoke Key Finder, start again" style={{ textDecoration: "none" }}>
+          <span className="dot" aria-hidden />
+          Karaoke Key Finder
         </button>
         {screen !== "pick" && (
           <button className="link small" onClick={reset}>
@@ -164,7 +165,10 @@ export default function Home() {
       {/* Screen 1: search */}
       {screen === "pick" && (
         <>
-          <p className="lead">Find the karaoke key that fits <b>your</b> voice.</p>
+          <h1 className="hero wipe">Sing every song in your own key.</h1>
+          <p className="lead">
+            Pick a song, sing its hardest part, and get the music shifted to fit your voice.
+          </p>
           <SongPicker
             onPick={(v) => {
               setVideo(v);
@@ -179,28 +183,32 @@ export default function Home() {
           {video.long_video && (
             <p className="hint">Long video — may include a story part. An Audio version is faster.</p>
           )}
-          <button className="primary big" onClick={findMyKey}>
+          <button className="primary big choice" onClick={findMyKey}>
             Find my key
-            <span className="sub">Listen to the hardest part, sing it, get your key</span>
+            <span className="sub">Hear the hardest part, sing it alone, get your key. About 1 minute.</span>
           </button>
-          <button className="big" onClick={quickMode}>
+          <button className="big choice" onClick={quickMode}>
             I know my shift
-            <span className="sub">Just change the key of this video (good for karaoke videos)</span>
+            <span className="sub">Change the key of this video by a number you choose. Good for karaoke videos.</span>
           </button>
           <button className="link" onClick={() => setScreen("pick")}>
-            ← Pick another video
+            Pick another video
           </button>
         </div>
       )}
 
       {screen === "processing" && !error && (
-        <div className="card">
-          <h3>Getting the song ready…</h3>
-          <div className="meter">
-            <div style={{ width: `${Math.round((status?.progress ?? 0) * 100)}%` }} />
-          </div>
-          <p className="muted small">{STEP_TEXT[status?.step ?? "waiting"] ?? status?.step}</p>
-          <p className="muted small">This takes about 1 minute the first time. Next time it is instant.</p>
+        <div className="card" role="status" aria-live="polite">
+          <p
+            className="progress-line wipe"
+            style={{ ["--p" as string]: `${Math.round((status?.progress ?? 0) * 100)}%` }}
+          >
+            {STEP_TEXT[status?.step ?? "waiting"] ?? status?.step}
+          </p>
+          <p className="progress-pct">{Math.round((status?.progress ?? 0) * 100)}%</p>
+          <p className="muted small" style={{ marginTop: 12 }}>
+            About 1 minute the first time. Next time this song is instant.
+          </p>
         </div>
       )}
 
@@ -217,12 +225,16 @@ export default function Home() {
       {/* Screen 3: result */}
       {screen === "result" && result && (
         <div className="card center">
-          <div className="small muted">Your key</div>
-          <div className="huge-number">{sign(result.shift)}</div>
+          <div className="keyscreen solo">
+            <div className="keyvalue">
+              <div className="keylabel">Your key</div>
+              <div className="keynum huge">{sign(result.shift)}</div>
+            </div>
+          </div>
           {result.confident ? (
-            <p className="good">Confident result.</p>
+            <p className="good" style={{ marginTop: 12 }}>Confident result.</p>
           ) : (
-            <div className="warn">
+            <div className="warn" style={{ marginTop: 12 }}>
               <p>
                 <b>Low confidence — please sing again.</b>
               </p>
@@ -233,14 +245,15 @@ export default function Home() {
               ))}
             </div>
           )}
-          <p className="small">{result.room_hint}</p>
+          <p className="small room-hint">{result.room_hint}</p>
           <p className="muted small">(Only true if the room&apos;s version is in the original singer&apos;s key.)</p>
+          <div style={{ height: 14 }} />
           {result.warn_large_shift && <p className="hint">A shift of more than 4 may sound less natural.</p>}
           <div className="stack">
             {result.confident ? (
               <>
                 <button className="primary big" onClick={() => setScreen("player")}>
-                  ▶ Listen in this key
+                  Play the music in my key
                 </button>
                 <button onClick={() => setScreen("record")}>Sing again</button>
               </>
@@ -274,7 +287,7 @@ export default function Home() {
 
           {!ksOpen ? (
             <button className="link" onClick={() => setKsOpen(true)}>
-              Hear some of the singer&apos;s voice? Use a karaoke video from YouTube instead →
+              Still hear the singer&apos;s voice? Use a karaoke video from YouTube instead
             </button>
           ) : (
             <div className="card">
@@ -313,18 +326,24 @@ export default function Home() {
       {screen === "quick-shift" && video && (
         <div className="card center">
           <h3>How many steps?</h3>
-          <p className="muted small">− = lower (easier for high songs), + = higher.</p>
-          <div className="keyline">
-            <button className="step" onClick={() => setShift((s) => Math.max(-12, s - 1))}>
-              −
+          <p className="muted small" style={{ marginBottom: 14 }}>
+            ▼ makes the song lower (easier if it is too high). ▲ makes it higher.
+          </p>
+          <div className="keyscreen">
+            <button className="keybtn" aria-label="Key down" onClick={() => setShift((s) => Math.max(-12, s - 1))}>
+              ▼
             </button>
-            <div className="big-number">{sign(shift)}</div>
-            <button className="step" onClick={() => setShift((s) => Math.min(12, s + 1))}>
-              +
+            <div className="keyvalue">
+              <div className="keylabel">Shift</div>
+              <div className="keynum">{sign(shift)}</div>
+            </div>
+            <button className="keybtn" aria-label="Key up" onClick={() => setShift((s) => Math.min(12, s + 1))}>
+              ▲
             </button>
           </div>
+          <div style={{ height: 14 }} />
           <button className="primary big" disabled={!quickReady} onClick={() => setScreen("quick-player")}>
-            {quickReady ? "Make it" : STEP_TEXT[status?.step ?? "downloading"] ?? "Downloading…"}
+            {quickReady ? `Play it at ${sign(shift)}` : STEP_TEXT[status?.step ?? "downloading"] ?? "Downloading…"}
           </button>
         </div>
       )}

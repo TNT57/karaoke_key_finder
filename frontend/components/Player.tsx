@@ -67,21 +67,23 @@ export default function Player({ videoId, source, shift, onShift, mode }: Props)
 
   return (
     <div className="card">
-      <div className="keyline">
-        <button className="step" onClick={() => set(shift - 1)} disabled={shift <= -MAX} aria-label="Lower key">
-          −
+      <div className="keyscreen">
+        <button className="keybtn" onClick={() => set(shift - 1)} disabled={shift <= -MAX} aria-label="Key down">
+          ▼
         </button>
-        <div className="keyvalue">
-          <div className="small muted">{mode === "quick" ? "Shift from this video" : "Your key"}</div>
-          <div className="big-number">{sign(shift)}</div>
+        <div className="keyvalue" aria-live="polite">
+          <div className="keylabel">{mode === "quick" ? "Shift from this video" : "Your key"}</div>
+          <div className="keynum">{sign(shift)}</div>
         </div>
-        <button className="step" onClick={() => set(shift + 1)} disabled={shift >= MAX} aria-label="Higher key">
-          +
+        <button className="keybtn" onClick={() => set(shift + 1)} disabled={shift >= MAX} aria-label="Key up">
+          ▲
         </button>
       </div>
 
       {working && (
-        <p className="muted small center">Changing the key… (about 20–30 s the first time, then ±1 is ready fast)</p>
+        <p className="muted small center" style={{ marginTop: 12 }}>
+          Changing the key… about 30–60 seconds the first time. After that, one step up or down is ready fast.
+        </p>
       )}
       {error && <p className="error">{error}</p>}
       {readyUrl && <audio ref={audioRef} src={readyUrl} controls preload="auto" onLoadedMetadata={onLoaded} />}

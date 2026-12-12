@@ -1,6 +1,16 @@
 # Karaoke Key Finder — Project Brief for Claude Code
 
-## 0. Current status — READ THIS FIRST (handover, 2026-12-11)
+## 0. Current status — READ THIS FIRST
+
+**Update 2026-12-12:** PR #1 merged, default branch = `main`, work is on branch `phase0-setup`.
+Phases 0–3 are built: pipeline + CLI + tests (all pass; 36/36 real-song cases), FastAPI backend, Next.js website
+("karaoke room screen" design), HTTPS for phones (`scripts/start.ps1 -Phone`). Tested end to end in a browser with a
+fake microphone (singer shifted −3 → answer −3, confident) and Quick mode (−2 track in ~50 s).
+**Not done:** Nathan's real singing test (decision gate, 5 songs + 20-s voice check), Wi-Fi → Private, firewall rule,
+confidence thresholds calibrated on real recordings (Method B rule kept as the spec says; see README "Tips").
+How to run: README.md.
+
+### Handover notes from 2026-12-11 (older)
 
 Steps 0.0 and 0.1 were done in a **cloud** Claude Code session, which could not run anything on the laptop (Nathan had to copy-paste every command — frustrating). From now on, work happens in a **local Claude Code session on Nathan's laptop**. **You can run commands yourself — do not ask Nathan to copy-paste commands.** Just run them (he approves in the permission prompt).
 
