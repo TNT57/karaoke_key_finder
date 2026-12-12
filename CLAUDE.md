@@ -8,7 +8,7 @@ Phases 0–3 are built: pipeline + CLI + tests (all pass; 36/36 real-song cases)
 fake microphone (singer shifted −3 → answer −3, confident) and Quick mode (−2 track in ~50 s).
 **Not done:** Nathan's real singing test (decision gate, 5 songs + 20-s voice check),
 confidence thresholds calibrated on real recordings (Method B rule kept as the spec says; see README "Tips").
-(Done 2026-12-13: home Wi-Fi "EXETEL 9EE1E8 2.4G" set to Private; firewall rule "Karaoke Key Finder" allows TCP 3443 on Private networks only.)
+(Done 2026-12-13: home Wi-Fi "EXETEL 9EE1E8 2.4G" set to Private; firewall rule "Karaoke Key Finder" allows TCP 3443 on Private networks only. Nathan confirmed the mic works on his iPhone via https://192.168.20.30:3443.)
 How to run: README.md.
 
 ### Handover notes from 2026-12-11 (older)
