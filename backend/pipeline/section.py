@@ -1,6 +1,7 @@
 """Step 5 — find the hardest part (highest notes, usually the chorus).
 
-Slide a 15 s window over the singer's pitch (1 s steps). Skip windows with < 40% singing.
+Slide a 15 s window over the singer's pitch (1 s steps). Skip windows with < 50% singing, and windows
+that do not start with singing (the user hears silence, then has to guess when to start).
 Score = 90th percentile of the MIDI notes (how high the high notes are, ignoring glitches).
 Near-ties (within 0.3 semitones) go to the window with the highest mean note, so the
 climax sits inside the window, not at its edge.
@@ -18,10 +19,12 @@ from .pitch import FPS
 
 WINDOW_S = 15
 STEP_S = 1
-MIN_VOICED = 0.40
+MIN_VOICED = 0.50     # was 0.40 (spec); real test 2026-12-13: 40%-windows were a talking intro / mostly silence
+MAX_LEAD_S = 1.0      # the part must start with singing (within 1 s), not with a long silence
 PERCENTILE = 90
 TIE_SEMITONES = 0.3   # windows this close to the best score count as a tie
 MARGIN_S = 5          # extra singer pitch on each side for the brain (compare.py)
+RULE = 2              # bump when the part rule changes: saved parts made by an older rule are redone
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 
@@ -35,6 +38,17 @@ def find_section(midi: np.ndarray, window_s: float = WINDOW_S, step_s: float = S
     return find_candidates(midi, 1, window_s, step_s, min_voiced)[0]
 
 
+def lead_silence_s(w: np.ndarray) -> float:
+    """Seconds until singing really starts in w (first 0.5 s with >= 60% sung frames)."""
+    v = np.isfinite(w).astype(float)
+    k = FPS // 2
+    if len(v) < k:
+        return 0.0 if v.mean() >= 0.6 else len(v) / FPS
+    run = np.convolve(v, np.ones(k), "valid") / k
+    hit = np.flatnonzero(run >= 0.6)
+    return hit[0] / FPS if len(hit) else len(w) / FPS
+
+
 def _window(midi: np.ndarray, s: int, win: int) -> dict:
     """Section dict for the window starting at frame s (same fields as find_section)."""
     w = midi[s:s + win]
@@ -45,7 +59,7 @@ def _window(midi: np.ndarray, s: int, win: int) -> dict:
 
 
 def find_candidates(midi: np.ndarray, n: int = 3, window_s: float = WINDOW_S, step_s: float = STEP_S,
-                    min_voiced: float = MIN_VOICED) -> list[dict]:
+                    min_voiced: float = MIN_VOICED, max_lead_s: float | None = MAX_LEAD_S) -> list[dict]:
     """Up to n high parts that do not overlap, best first. The first one is THE section.
     Why more than one: the highest part is sometimes an ad-lib ("ngân", "hú") with no words,
     which the user cannot sing alone. The website lets the user switch to the next one."""
@@ -63,6 +77,8 @@ def find_candidates(midi: np.ndarray, n: int = 3, window_s: float = WINDOW_S, st
         voiced = len(ok) / max(1, len(w))
         if voiced < min_voiced or len(ok) == 0:
             continue
+        if max_lead_s is not None and lead_silence_s(w) > max_lead_s:
+            continue
         cands.append((float(np.percentile(ok, PERCENTILE)), float(ok.mean()), s, voiced))
     out = []
     while cands and len(out) < n:
@@ -76,7 +92,7 @@ def find_candidates(midi: np.ndarray, n: int = 3, window_s: float = WINDOW_S, st
         cands = [c for c in cands if abs(c[2] - s) >= win]      # next part must not overlap
     if not out:
         if min_voiced > 0.15:   # very sparse vocals: relax once
-            return find_candidates(midi, n, window_s, step_s, 0.15)
+            return find_candidates(midi, n, window_s, step_s, 0.15, None)
         raise RuntimeError("Could not find a sung part in this song (vocals too quiet or missing).")
     return out
 
@@ -112,12 +128,14 @@ def make_section(song_folder: Path, midi: np.ndarray, force: bool = False) -> di
     js, clip = song_folder / "section.json", song_folder / "section_clip.wav"
     if js.exists() and clip.exists() and not force:
         sec = json.loads(js.read_text(encoding="utf-8"))
-        if "candidates" not in sec:           # saved before candidates existed: add them, keep the choice
-            sec["candidates"] = find_candidates(midi)
+        if sec.get("rule") == RULE:
+            return sec
+        if sec.get("chosen_by_user"):         # older rule, but the user picked this part: keep it
+            sec.update(candidates=find_candidates(midi), rule=RULE)
             _write(js, sec)
-        return sec
+            return sec
     cands = find_candidates(midi)
-    sec = dict(cands[0], candidates=cands)
+    sec = dict(cands[0], candidates=cands, rule=RULE)
     cut_clip(song_folder / "original.wav", clip, sec["start_s"], sec["end_s"])
     _write(js, sec)
     return sec
@@ -131,7 +149,7 @@ def choose_section(song_folder: Path, midi: np.ndarray, start_s: float) -> dict:
     win = int(WINDOW_S * FPS)
     s = int(round(float(start_s) * FPS))
     s = max(0, min(s, max(0, len(midi) - win)))
-    sec = dict(_window(midi, s, win), candidates=old["candidates"], chosen_by_user=True)
+    sec = dict(_window(midi, s, win), candidates=old["candidates"], chosen_by_user=True, rule=RULE)
     cut_clip(song_folder / "original.wav", song_folder / "section_clip.wav", sec["start_s"], sec["end_s"])
     _write(js, sec)
     return sec

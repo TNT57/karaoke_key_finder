@@ -3,7 +3,8 @@
 For each prepared song: take the singer's own section from vocals.wav, change it with
 Rubber Band and use it as the "user":
   shift -3  -> answer -3
-  shift -15 -> answer -3   (octave + 3 lower: octave folding works)
+  shift -15 -> answer -3   (octave + 3 lower: octave folding works; for a LOW song +9 = octave higher
+                            instead, because -15 would go below any human voice and below CREPE's 65 Hz)
   shift +2  -> answer +2
 and repeat after time-stretching (0.85x, 1.15x) and cutting the first 3 s (= singing alone).
 
@@ -36,12 +37,20 @@ def section_vocals(video_id):
     return y[a:b].mean(axis=1), sr
 
 
+LOWEST_HUMAN_MIDI = 40   # E2, about the lowest note a bass sings comfortably
+
+
+def shifts_for(singer):
+    low = float(np.nanpercentile(singer, 5))
+    return [(s if s != -15 or low - 15 >= LOWEST_HUMAN_MIDI else 9, e) for s, e in SHIFTS]
+
+
 @pytest.mark.parametrize("video_id", SONGS)
 def test_real_song_shifts(video_id):
     singer = song.singer_part(video_id)
     vox, sr = section_vocals(video_id)
     results, wrong = [], []
-    for semis, expected in SHIFTS:
+    for semis, expected in shifts_for(singer):
         for name, ratio, cut in VARIANTS:
             user = shift.shift_array(vox, sr, semis, time_ratio=ratio)[:, 0]
             user = user[int(cut * sr):]

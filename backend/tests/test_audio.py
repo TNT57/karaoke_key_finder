@@ -127,6 +127,43 @@ def test_find_candidates_gives_other_high_parts():
             assert a is b or abs(a["start_s"] - b["start_s"]) >= 15
 
 
+def test_parts_need_real_singing_from_the_start():
+    """Real test 2026-12-13 (Xin lỗi, Tuấn Ngọc): a talking intro (~41% 'notes') and a part that began with
+    5 s of silence were offered. Parts now need >= 50% singing and must start with singing."""
+    fps = 100
+    midi = np.full(120 * fps, np.nan, np.float32)
+    rng = np.random.default_rng(0)
+    talk = rng.random(15 * fps) < 0.42                    # talking intro: short bits, highest pitch
+    midi[0:15 * fps][talk] = 66
+    midi[33 * fps:38 * fps] = np.nan                        # 0:33 window: silence first ...
+    midi[38 * fps:50 * fps] = 65                            # ... then a high line
+    midi[60 * fps:100 * fps] = 63                           # the real, dense singing
+    c = section.find_candidates(midi, 3)
+    for part in c:
+        a = int(part["start_s"] * fps)
+        assert part["voiced_fraction"] >= 0.5
+        assert section.lead_silence_s(midi[a:a + 15 * fps]) <= 1.0
+    assert not any(part["start_s"] < 15 for part in c)    # never the talking intro
+    assert 37 <= c[0]["start_s"] <= 38                      # the high line, at most 1 s before its singing
+
+
+def test_old_saved_part_is_redone_but_user_pick_kept(tmp_path):
+    import json
+    from pipeline import audio
+    fps, sr = 100, 8000
+    midi = np.full(60 * fps, 60.0, np.float32)
+    midi[30 * fps:45 * fps] = 72
+    audio.save_wav(tmp_path / "original.wav", np.zeros((60 * sr, 2), np.float32), sr)
+    audio.save_wav(tmp_path / "section_clip.wav", np.zeros((15 * sr, 2), np.float32), sr)
+    js = tmp_path / "section.json"
+    js.write_text(json.dumps({"start_s": 0.0, "end_s": 15.0, "candidates": []}), encoding="utf-8")   # old rule
+    assert round(section.make_section(tmp_path, midi)["start_s"]) == 30
+    js.write_text(json.dumps({"start_s": 5.0, "end_s": 20.0, "candidates": [], "chosen_by_user": True}),
+                  encoding="utf-8")
+    kept = section.make_section(tmp_path, midi)
+    assert kept["start_s"] == 5.0 and kept["rule"] == section.RULE and kept["candidates"]
+
+
 def test_choose_section_rewrites_part(tmp_path):
     import json
     from pipeline import audio

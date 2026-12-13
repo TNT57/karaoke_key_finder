@@ -3,7 +3,7 @@
 ## 0. Current status — READ THIS FIRST
 
 **Update 2026-12-12:** PR #1 merged, default branch = `main`, work is on branch `phase0-setup`.
-Phases 0–3 are built: pipeline + CLI + tests (all pass; 36/36 real-song cases), FastAPI backend, Next.js website
+Phases 0–3 are built: pipeline + CLI + tests (all pass; 156/156 real-song cases on 13 songs, 2026-12-13), FastAPI backend, Next.js website
 ("karaoke room screen" design), HTTPS for phones (`scripts/start.ps1 -Phone`). Tested end to end in a browser with a
 fake microphone (singer shifted −3 → answer −3, confident) and Quick mode (−2 track in ~50 s).
 **Not done:** Nathan's real singing test (decision gate, 5 songs + 20-s voice check),
@@ -197,7 +197,7 @@ karaoke_key_finder/
 
 ### 6.2 Find the hardest part (`section.py`)
 - Slide a **15-second window** over the singer's pitch, moving 1 second each time.
-- Skip windows where less than 40% of frames have singing.
+- Skip windows where less than 50% of frames have singing, and windows that do not start with singing (> 1 s of silence first). (Was 40%; changed after the first real test, see decisions log 2026-12-13.)
 - Score each window by the **90th percentile** of its MIDI notes (= "how high the high notes are", ignoring rare glitches).
 - Pick the highest-scoring window. Save start/end time in `section.json` and cut `section_clip.wav` from the **original** song (so the user hears the melody before singing it alone).
 - **Check in Step 1.3:** demucs puts ALL voices (lead + harmonies + ad-libs) in `vocals.wav`. In a chorus, crepe may jump to a high backing voice and think it is the melody. Look at the pitch plot on real Vpop songs. If this is a problem, ask Nathan before adding a lead-vocal model.
@@ -361,3 +361,12 @@ so the app could not know when it was wrong. Instead: the user taps the line bei
 the highlight (line wipe) with the music; saved per video + track. Options list ("Wrong song?") because the same name can
 be another song; options with the artist in the video title come first. Word-by-word timing for every video would need
 Whisper (speech-to-text) on vocals.wav — ask first.
+
+**2026-12-13 — first real test (Nathan, "Xin lỗi", Tuấn Ngọc live): key 0, as he expected.** But 2 of the 3 offered parts
+were bad: 0:03–0:18 was the singer *talking* (CREPE reads speech as notes) and 0:33–0:48 began with ~5 s of silence.
+Both had only ~41% "singing" (rule was ≥ 40%). Held-note share could not separate talking from singing (0.53 vs
+0.50–0.89 on sung parts), so the fix is simpler: a part needs ≥ 50% singing and must start with singing (≤ 1 s of
+silence). On 13 songs this changed only the sparse/silent-start parts (9 songs identical); "Xin lỗi" now offers 0:53
+first. Saved parts made by the old rule are redone (`section.json` "rule": 2); a part the user picked is kept.
+Real-song test: the "−15" octave case now uses +9 for low songs (−15 put "Xin lỗi" at MIDI 30–44, below any voice
+and below CREPE's 65 Hz; the app had answered "not confident" there, never a confident wrong key).
