@@ -497,7 +497,9 @@ export default function Home() {
       )}
 
       {screen === "quick-player" && video && (
-        <Player videoId={video.video_id} source="original" shift={shift} onShift={setShift} mode="quick" />
+        <div className="stack">
+          <Player videoId={video.video_id} source="original" shift={shift} onShift={setShift} mode="quick" />
+        </div>
       )}
 
       <footer className="muted small">Personal use only. Songs stay on this laptop.</footer>

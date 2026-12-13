@@ -21,7 +21,7 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from pipeline import download, karaoke_source, shift, song, view
+from pipeline import download, karaoke_source, lyrics, shift, song, view
 from pipeline.paths import song_dir
 
 app = FastAPI(title="Karaoke Key Finder")
@@ -224,6 +224,15 @@ def song_notes(video_id: str):
     if not song.is_prepared(vid):
         raise HTTPException(409, "Song not prepared yet.")
     return view.song_view(vid)
+
+
+@app.get("/songs/{video_id}/lyrics")
+def song_lyrics(video_id: str):
+    """Official lyrics (LRCLIB), several options best first. Works for prepared songs and Quick mode."""
+    vid = _check_id(video_id)
+    if download.read_meta(vid) is None:
+        raise HTTPException(409, "Song not downloaded yet.")
+    return lyrics.song_lyrics(vid)
 
 
 @app.get("/songs/{video_id}/section_clip")

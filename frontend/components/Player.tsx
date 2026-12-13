@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, KaraokeJob, pollUntilReady } from "@/lib/api";
+import Lyrics from "./Lyrics";
 
 type Props = {
   videoId: string;
@@ -15,7 +16,12 @@ const MAX = 12;
 
 /** Screen 4: audio player with the track in the user's key, −/+ and the comfort check. */
 export default function Player({ videoId, source, shift, onShift, mode }: Props) {
-  const audioRef = useRef<HTMLAudioElement>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null);
+  const setAudio = useCallback((el: HTMLAudioElement | null) => {
+    audioRef.current = el;
+    setAudioEl(el);
+  }, []);
   const resumeAt = useRef<{ time: number; play: boolean } | null>(null);
   const reqId = useRef(0);
   const [job, setJob] = useState<KaraokeJob | null>(null);
@@ -66,6 +72,7 @@ export default function Player({ videoId, source, shift, onShift, mode }: Props)
   const sign = (s: number) => (s > 0 ? `+${s}` : `${s}`);
 
   return (
+    <>
     <div className="card">
       <div className="keyscreen">
         <button className="keybtn" onClick={() => set(shift - 1)} disabled={shift <= -MAX} aria-label="Key down">
@@ -86,7 +93,7 @@ export default function Player({ videoId, source, shift, onShift, mode }: Props)
         </p>
       )}
       {error && <p className="error">{error}</p>}
-      {readyUrl && <audio ref={audioRef} src={readyUrl} controls preload="auto" onLoadedMetadata={onLoaded} />}
+      {readyUrl && <audio ref={setAudio} src={readyUrl} controls preload="auto" onLoadedMetadata={onLoaded} />}
 
       {Math.abs(shift) > 4 && <p className="hint">A shift of more than 4 may sound less natural.</p>}
 
@@ -111,5 +118,7 @@ export default function Player({ videoId, source, shift, onShift, mode }: Props)
         </>
       )}
     </div>
+    <Lyrics videoId={videoId} source={source} audio={audioEl} />
+    </>
   );
 }

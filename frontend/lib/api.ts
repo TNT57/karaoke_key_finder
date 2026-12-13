@@ -62,6 +62,11 @@ export type KeyResult = {
   overlay?: Overlay;
 };
 
+/** One lyrics version. t = seconds in the lyrics' own audio release (null = no times). */
+export type LyricLine = { t: number | null; text: string };
+export type LyricsOption = { id: number; track: string; artist: string; duration: number | null; synced: boolean; lines: LyricLine[] };
+export type Lyrics = { found: boolean; options: LyricsOption[]; reason?: string };
+
 export type KaraokeJob = {
   state: JobStatus["state"];
   progress: number;
@@ -125,6 +130,7 @@ export const api = {
   karaoke: (id: string, shift: number, source: string) =>
     call<KaraokeJob>(`/songs/${id}/karaoke`, json({ shift, source })),
   songNotes: (id: string) => call<SongView>(`/songs/${id}/notes`),
+  lyrics: (id: string) => call<Lyrics>(`/songs/${id}/lyrics`),
   karaokeSource: (id: string, video_id: string) =>
     call<{ state: JobStatus["state"]; error: string | null; result: KaraokeSourceResult | null }>(
       `/songs/${id}/karaoke_source`,

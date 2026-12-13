@@ -112,7 +112,7 @@ Output shown to the user:
 - Recognising the song from singing only (Shazam-style)
 - Phone app (MVP is a website that works on phone browsers)
 - User accounts, login, database, payments
-- Lyrics display (optional later: Whisper can transcribe Vietnamese lyrics)
+- ~~Lyrics display~~ — added 2026-12-13 at Nathan's request (see decisions log). Automatic timing would need Whisper (ask first)
 - Voice-range test screen (backup plan only — see 6.3d)
 
 ### Planned right after the core works (Step 1.8)
@@ -352,3 +352,12 @@ Must work on a phone browser on the same Wi-Fi as the laptop:
 **2026-12-13 — the highest part can be a wordless ad-lib.** Nathan found it on "Đừng hỏi em" (Mỹ Tâm): 3:24–3:39 is "ngân" with no lyrics. Tested an automatic "lyrics check" (vocal onsets per second) on 12 songs: it caught the ad-libs in "Đại minh tinh" and "Hoa nở không màu" but missed "Đừng hỏi em" (a long ngân looks like one long held word), and it moved the part in other songs too. Too fragile → not shipped. Instead: section.json keeps the top 3 non-overlapping high parts (`candidates`), and the website lets the user tap another part (`POST /songs/{id}/section`). A reliable automatic fix would need lyric transcription (e.g. Whisper) — ask first.
 
 **2026-12-13 — CREPE and demucs verified.** Known-answer tests (synthetic voice, CREPE vs pYIN, demucs remix of singer A + music B): CREPE 98–99.5% within 50 cents; CREPE/pYIN agree 94–100%; key right in 18/18 remix cases. Octave slips (0–5%) exist but the brain folds octaves. Details: `research/verify_models_results.md`.
+
+**2026-12-13 — lyrics under the player (Nathan's request after his first real test).** Lyrics come from LRCLIB
+(free, time-stamped lines). Automatic timing was tested on 13 songs and **not shipped**: matching lyric lines to the
+singer's pauses (CREPE) or to the big breaks (vocal energy) was right on ballads but wrong on dense songs (Sơn Tùng's
+vocals almost never pause: backing voices + echo), and lyrics of a *different* song scored as high as the right ones,
+so the app could not know when it was wrong. Instead: the user taps the line being sung once, then the LRC times move
+the highlight (line wipe) with the music; saved per video + track. Options list ("Wrong song?") because the same name can
+be another song; options with the artist in the video title come first. Word-by-word timing for every video would need
+Whisper (speech-to-text) on vocals.wav — ask first.

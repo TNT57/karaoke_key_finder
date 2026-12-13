@@ -211,6 +211,33 @@ footer { margin-top: 36px; text-align: center; color: #8d83b3; font-size: .8125r
   .keynum { font-size: 3.6rem; }
 }
 
+/* ---------- lyrics under the player ---------- */
+.lyrics-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.lyr-pick select {
+  font: inherit; color: var(--lyric); background: var(--booth-2); border: 1px solid var(--line);
+  border-radius: 8px; padding: 4px 6px; max-width: 220px;
+}
+.lyrics {
+  position: relative; margin-top: 12px; max-height: min(52vh, 440px); overflow-y: auto;
+  padding: 8px 4px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  overscroll-behavior: contain;
+}
+.lyr-line {
+  display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px;
+  padding: 5px 8px; margin: 0; min-height: 0; font: inherit; font-size: 1.125rem; line-height: 1.4; color: var(--lyric);
+}
+button.lyr-line { cursor: pointer; }
+button.lyr-line:hover { background: var(--booth-2); }
+.lyr-line.past { color: var(--muted); }
+.lyr-line.now { font-weight: 700; font-size: 1.3rem; --p: 0%; }
+.lyr-line.now.wipe {
+  background: linear-gradient(90deg, var(--wipe) var(--p), var(--lyric) var(--p));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.lyr-gap { color: var(--muted); padding: 2px 8px; font-size: .875rem; }
+.lyr-src { margin-top: 8px; }
+button.link.inline { padding: 0; font-size: inherit; }
+
 @media (prefers-reduced-motion: reduce) {
   .hero { animation: none; --p: 100%; }
   .ptitle.singing { animation: none; --p: 100%; }
