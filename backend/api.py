@@ -14,13 +14,15 @@ import tempfile
 import threading
 import time
 import traceback
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Literal
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from pipeline import download, karaoke_source, lyrics, shift, song, view
+from pipeline import download, karaoke_source, lyrics, shift, song, view, voice
 from pipeline.paths import song_dir
 
 app = FastAPI(title="Karaoke Key Finder")
@@ -222,11 +224,9 @@ def section_clip(video_id: str):
 
 
 # ---------------------------------------------------------------- recording -> key
-@app.post("/songs/{video_id}/recording")
-def recording(video_id: str, file: UploadFile = File(...)):
-    vid = _check_id(video_id)
-    if not song.is_prepared(vid):
-        raise HTTPException(409, "Song not prepared yet.")
+@contextmanager
+def _uploaded(file: UploadFile):
+    """The uploaded recording as a temporary file (any audio format)."""
     suffix = Path(file.filename or "").suffix.lower()
     if not re.fullmatch(r"\.[a-z0-9]{1,5}", suffix or ""):
         ctype = (file.content_type or "").split(";")[0]
@@ -244,10 +244,34 @@ def recording(video_id: str, file: UploadFile = File(...)):
         if size < 1000:
             raise HTTPException(400, "Recording is empty.")
         try:
-            with HEAVY:
-                r = song.analyze(vid, dst)
+            yield dst
         except RuntimeError as e:
             raise HTTPException(400, f"Could not read the recording: {e}")
+
+
+def _check_voice(low: float, high: float) -> tuple[float, float]:
+    if not (30 <= low < high <= 96 and voice.MIN_VOICE <= high - low <= voice.MAX_VOICE):
+        raise HTTPException(422, "This voice check does not look right. Please do it again.")
+    return low, high
+
+
+@app.post("/voice")
+def voice_check(file: UploadFile = File(...), which: Literal["low", "high"] = Form(...)):
+    """Voice check: the lowest / highest comfortable note the user held. Nothing is saved on the laptop;
+    the browser keeps the two notes."""
+    with _uploaded(file) as rec, HEAVY:
+        return song.read_voice(rec, which)
+
+
+@app.post("/songs/{video_id}/recording")
+def recording(video_id: str, file: UploadFile = File(...),
+              voice_low: float | None = Form(None), voice_high: float | None = Form(None)):
+    vid = _check_id(video_id)
+    if not song.is_prepared(vid):
+        raise HTTPException(409, "Song not prepared yet.")
+    rng = _check_voice(voice_low, voice_high) if voice_low is not None and voice_high is not None else None
+    with _uploaded(file) as rec, HEAVY:
+        r = song.analyze(vid, rec, voice_range=rng)
     r["room_hint"] = room_hint(r["shift"])
     r["warn_large_shift"] = abs(r["shift"]) > shift.WARN_ABOVE
     return r

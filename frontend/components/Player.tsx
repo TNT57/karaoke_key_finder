@@ -16,6 +16,8 @@ type Props = {
   shift: number;
   onShift: (s: number) => void;
   mode: "key" | "quick";
+  /** Where the song is hardest, in seconds of this sound. */
+  spots?: { high: number; low: number } | null;
   children?: ReactNode; // shown between the player and the lyrics
 };
 
@@ -25,7 +27,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 const circ = (x: number) => ((((x + 6) % 12) + 12) % 12) - 6;
 
 /** Screen 4: the music in the user's key (changed live), the karaoke video, −/+ and the comfort check. */
-export default function Player({ videoId, source, sourceKey = 0, picture, shift, onShift, mode, children }: Props) {
+export default function Player({ videoId, source, sourceKey = 0, picture, shift, onShift, mode, spots, children }: Props) {
   const track = useLiveTrack(api.trackUrl(videoId, source), sourceKey ? circ(shift - sourceKey) : shift);
   const { heard, playing } = track;
   const [pos, setPos] = useState(0);
@@ -42,6 +44,11 @@ export default function Player({ videoId, source, sourceKey = 0, picture, shift,
   const set = (s: number) => {
     setHappy(false);
     onShift(Math.max(-MAX, Math.min(MAX, s)));
+  };
+  const playFrom = (s: number) => {
+    track.seek(s);
+    setPos(s);
+    if (!playing) track.toggle();
   };
   const sign = (s: number) => (s > 0 ? `+${s}` : `${s}`);
   const showing = picture && blocked !== picture.id ? picture : null;
@@ -112,6 +119,19 @@ export default function Player({ videoId, source, sourceKey = 0, picture, shift,
               <span className="muted">(Only true if the room&apos;s version is in the original singer&apos;s key.)</span>
             </p>
             <div className="comfort">
+              {spots && (
+                <>
+                  <div className="small muted">Try the two hardest places first</div>
+                  <div className="row2">
+                    <button onClick={() => playFrom(spots.high)} disabled={track.state !== "ready"}>
+                      Highest part <span className="muted small">{clock(spots.high)}</span>
+                    </button>
+                    <button onClick={() => playFrom(spots.low)} disabled={track.state !== "ready"}>
+                      Lowest part <span className="muted small">{clock(spots.low)}</span>
+                    </button>
+                  </div>
+                </>
+              )}
               <div className="small muted">Sing along. How does it feel?</div>
               <div className="row3">
                 <button onClick={() => set(shift - 1)}>Too high</button>

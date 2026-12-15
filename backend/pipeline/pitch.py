@@ -18,6 +18,7 @@ FPS = SR // HOP            # 100 frames per second
 FMIN, FMAX = 65.0, 1050.0
 PERIODICITY_MIN = 0.5      # "someone is clearly singing here"
 MEDIAN_FRAMES = 5
+OCTAVE_RULE = 1            # bump when fix_octaves changes: saved pitch files are checked again
 QUIET_DB = -30.0           # singer only: notes this far below the song's loud singing are demucs leftovers
 
 
@@ -139,24 +140,107 @@ def drop_quiet(midi: np.ndarray, y: np.ndarray, rel_db: float = QUIET_DB) -> np.
     return midi
 
 
+def held_notes(midi: np.ndarray, min_s: float = 0.2, tol: float = 0.7) -> list[tuple[int, int, float]]:
+    """Notes that are really held: [(start frame, end frame, midi), ...]."""
+    out, i, n = [], 0, len(midi)
+    while i < n:
+        if not np.isfinite(midi[i]):
+            i += 1
+            continue
+        j, ref = i + 1, float(midi[i])
+        while j < n and np.isfinite(midi[j]) and abs(midi[j] - ref) <= tol:
+            j += 1
+            ref = float(np.median(midi[max(i, j - 30):j]))
+        if j - i >= min_s * FPS:
+            out.append((i, j, float(np.median(midi[i:j]))))
+        i = j
+    return out
+
+
+def note_level(notes: list[tuple[int, int, float]], share: float) -> float:
+    """The note below which `share` of the held time lies (0.98 = "the highest notes", glitches ignored)."""
+    m = np.array([x[2] for x in notes])
+    length = np.array([x[1] - x[0] for x in notes], float)
+    o = np.argsort(m)
+    return float(m[o][min(len(o) - 1, np.searchsorted(np.cumsum(length[o]) / length.sum(), share))])
+
+
+def _half_energy(seg: np.ndarray, m: float) -> float:
+    """How strong the sound is at 0.5, 1.5 and 2.5 x the note, against 1, 2 and 3 x. A real note has almost
+    nothing there (median 0.03 on 17 songs); a note read one octave too high has (0.14-0.5)."""
+    size = 4096
+    if len(seg) < size:
+        seg = np.pad(seg, (0, size - len(seg)))
+    hop = size // 4
+    frames = [seg[i:i + size] for i in range(0, len(seg) - size + 1, hop)]
+    mag = np.abs(np.fft.rfft(np.array(frames) * np.hanning(size), axis=1)).mean(axis=0)
+    f0 = 440.0 * 2 ** ((m - 69) / 12)
+
+    def at(x):
+        i = int(round(x * f0 * size / SR))
+        return mag[max(0, i - 1):i + 2].max()
+    return float(np.mean([at(k) for k in (0.5, 1.5, 2.5)]) / (np.mean([at(k) for k in (1, 2, 3)]) + 1e-9))
+
+
+def fix_octaves(midi: np.ndarray, y: np.ndarray, rounds: int = 3) -> np.ndarray:
+    """crepe sometimes reads a note one octave too high or too low. The key does not care, but "the highest
+    part" does. So the highest and lowest held notes are checked, and moved one octave when
+      - a second pitch reader (pYIN) hears the same note in the other octave, or
+      - the note jumps >= 8 steps above the notes around it AND has clear energy one octave lower
+        (both readers are fooled there, e.g. "Giấc mơ có thật" 3:28).
+    Repeats, because that can bring up new extremes."""
+    import librosa
+    midi = midi.copy()
+    seen: set[int] = set()
+    for _ in range(rounds):
+        notes = held_notes(midi)
+        if not notes:
+            break
+        low, high = note_level(notes, 0.07), note_level(notes, 0.93)
+        todo = [x for x in notes if (x[2] <= low or x[2] >= high) and x[0] not in seen]
+        moved = False
+        for a, b, m in todo:
+            seen.add(a)
+            seg = y[max(0, a - 10) * HOP:(b + 10) * HOP]
+            if len(seg) < 2048:
+                continue
+            f, _, _ = librosa.pyin(seg, fmin=FMIN, fmax=FMAX, sr=SR, hop_length=HOP, frame_length=2048)
+            diff = float(np.nanmedian(librosa.hz_to_midi(f))) - m if np.isfinite(f).any() else 0.0
+            around = float(np.nanmedian(midi[max(0, a - 3 * FPS):b + 3 * FPS]))
+            if abs(abs(diff) - 12) < 1:
+                move = 12 * np.sign(diff)
+            elif m - around >= 8 and abs(m - 12 - around) < 4 and _half_energy(y[a * HOP:b * HOP], m) >= 0.12:
+                move = -12
+            else:
+                continue
+            midi[a:b] += move
+            moved = True
+        if not moved:
+            break
+    return midi
+
+
 def singer_pitch(song_folder: Path, force: bool = False) -> np.ndarray:
     """Read (or load cached) singer pitch from vocals.wav -> singer_pitch.npz."""
     song_folder = Path(song_folder)
     cache = song_folder / "singer_pitch.npz"
     model = default_model()
-    midi = None
+    midi, gated = None, False
     if cache.exists() and not force:
         with np.load(cache) as d:
             if str(d["model"]) == model:
                 midi = d["midi"]
-                if "gate_db" in d and float(d["gate_db"]) == QUIET_DB:
+                gated = "gate_db" in d and float(d["gate_db"]) == QUIET_DB
+                if gated and "octaves" in d and int(d["octaves"]) == OCTAVE_RULE:
                     return midi
     y = audio.load_mono_16k(song_folder / "vocals.wav")
-    if midi is None:                       # else: saved before the quiet filter -> only filter, no new crepe run
+    if midi is None:                       # else: saved by an older version -> only the missing clean-up steps
         midi = pitch_from_array(y, model=model)
-    midi = drop_quiet(midi, y)
-    tmp = song_folder / "singer_pitch.part.npz"
-    np.savez_compressed(tmp, midi=midi, fps=FPS, model=model, gate_db=QUIET_DB)
+    if not gated:
+        midi = drop_quiet(midi, y)
+    midi = fix_octaves(midi, y)
+    tmp = song_folder / f"singer_pitch.{os.getpid()}.part.npz"
+    np.savez_compressed(tmp, midi=midi, fps=FPS, model=model, gate_db=QUIET_DB, octaves=OCTAVE_RULE)
     os.replace(tmp, cache)
     return midi
 

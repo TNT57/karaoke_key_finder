@@ -1,16 +1,9 @@
 "use client";
 
 import { ReactNode, useEffect, useRef, useState } from "react";
+import { extFor, useMic } from "@/lib/useMic";
 
 const MAX_SECONDS = 20;
-const MIME_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
-
-function extFor(type: string) {
-  if (type.includes("mp4") || type.includes("aac")) return "mp4";
-  if (type.includes("ogg")) return "ogg";
-  if (type.includes("wav")) return "wav";
-  return "webm";
-}
 
 type Props = {
   clipUrl: string;
@@ -34,77 +27,20 @@ export default function Recorder({ clipUrl, highNote, busy, onUse, chart }: Prop
     if (!a.paused && !a.ended) rafRef.current = requestAnimationFrame(followClip);
   }
   useEffect(() => () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); }, []);
-  const recRef = useRef<MediaRecorder | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const timerRef = useRef<number | null>(null);
-  const [recording, setRecording] = useState(false);
-  const [seconds, setSeconds] = useState(0);
-  const [blob, setBlob] = useState<Blob | null>(null);
+  const { ok: micOk, recording, seconds, blob, error, start, stop } = useMic(MAX_SECONDS);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [listened, setListened] = useState(false);
-  const [micOk, setMicOk] = useState(true);
 
   useEffect(() => {
-    setMicOk(window.isSecureContext && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined");
-    return () => cleanup();
-  }, []);
-  useEffect(() => () => { if (blobUrl) URL.revokeObjectURL(blobUrl); }, [blobUrl]);
+    if (!blob) return setBlobUrl(null);
+    const url = URL.createObjectURL(blob);
+    setBlobUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [blob]);
 
-  function cleanup() {
-    if (timerRef.current) window.clearInterval(timerRef.current);
-    timerRef.current = null;
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
-  }
-
-  async function start() {
-    setError(null);
+  function record() {
     clipRef.current?.pause(); // nothing plays while recording
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        // call filters bend a singing voice -> off
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-      });
-      streamRef.current = stream;
-      const mimeType = MIME_TYPES.find((t) => MediaRecorder.isTypeSupported?.(t));
-      const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-      const chunks: Blob[] = [];
-      rec.ondataavailable = (e) => {
-        if (e.data.size > 0) chunks.push(e.data);
-      };
-      rec.onstop = () => {
-        cleanup();
-        const b = new Blob(chunks, { type: rec.mimeType || mimeType || "audio/webm" });
-        setBlob(b);
-        setBlobUrl(URL.createObjectURL(b));
-        setRecording(false);
-      };
-      recRef.current = rec;
-      setBlob(null);
-      setBlobUrl(null);
-      setSeconds(0);
-      rec.start(250);
-      setRecording(true);
-      const t0 = Date.now();
-      timerRef.current = window.setInterval(() => {
-        const s = (Date.now() - t0) / 1000;
-        setSeconds(s);
-        if (s >= MAX_SECONDS) stop();
-      }, 200);
-    } catch (e) {
-      cleanup();
-      const err = e as DOMException;
-      setError(
-        err.name === "NotAllowedError"
-          ? "Microphone permission was blocked. Allow the microphone for this site and try again."
-          : `Could not start the microphone: ${err.message || err.name}`,
-      );
-    }
-  }
-
-  function stop() {
-    if (recRef.current && recRef.current.state !== "inactive") recRef.current.stop();
+    start();
   }
 
   if (!micOk) {
@@ -156,7 +92,7 @@ export default function Recorder({ clipUrl, highNote, busy, onUse, chart }: Prop
         {!listened && !blob && <p className="muted small">Tip: listen first, then record.</p>}
 
         {!recording ? (
-          <button className="primary big" onClick={start} disabled={busy}>
+          <button className="primary big" onClick={record} disabled={busy}>
             <span>
               <span className="rec-dot" aria-hidden />
               {blob ? "Record again" : "Record"}

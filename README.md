@@ -18,9 +18,13 @@ Pick a song on YouTube
   → download the audio                          (yt-dlp)
   → split voice and music                       (demucs, htdemucs two stems)
   → read the singer's notes                     (torchcrepe "full", 10 ms per note)
-  → find the hardest 15 seconds                 (highest notes, usually the chorus)
+  → find the highest and the lowest part        (you do not need to know the song; a last chorus that
+                                                 goes up in key is found too)
+  → once per phone: a voice check               (your lowest and highest easy note, ~20 s)
   → you hear that part once, then sing it ALONE (nothing plays while you record)
-  → read your notes and compare                 (DTW over all 12 shifts, octave-free)
+  → read your notes and compare                 (DTW in half steps, octave-free; looks in the whole song
+                                                 if you sang another verse)
+  → does the WHOLE song fit your voice there?   (if not: the nearest key that does)
   → your key: e.g. −3, plus a confidence check
   → shift the music-only track to your key      (live in the browser: Signalsmith Stretch)
 ```
@@ -95,6 +99,9 @@ If the laptop's Wi-Fi IP changes, run `scripts\make_cert.ps1` again.
 - Sing in the key that feels **natural for you**. You do not need to match the singer.
 - Sing the words (or "la la") with a steady, clear voice. Whispering and talking do not work.
 - Wired earphones are better than Bluetooth for listening.
+- **Voice check:** stop at notes that are *easy*, not at the limit. It is saved on this phone only. Another person
+  singing? Tap "Not you? Check again" above the recorder.
+- On the player, try **Highest part** and **Lowest part** first. If both feel fine, the whole song will.
 - "Low confidence" means: please sing again. Then use **Too high / Just right / Too low** on the player to fine-tune.
 - **Lyrics.** The official lyrics are under the player. Play the music, then tap the line you are singing: the lyrics follow the music to the end of the song, repeats included. One tap is normally enough (tap again if they are out of step). If they belong to another song with the same name, pick another version in "Wrong song?".
 - **Check the charts.** Before you sing, the note chart shows the melody of the part and how long each note is held. If the pink line jumps to a strange high note that you do not hear in the song, it is probably a backing voice. If the chosen part has no words (only "aaa" or "hú" — an ad-lib), tap one of the other high parts under the song chart. After you sing, "Check it yourself" draws your notes (blue dots, moved by your key) on the singer's line (pink). If the dots sit on the line, the key is right.

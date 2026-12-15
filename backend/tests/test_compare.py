@@ -3,7 +3,7 @@ on synthetic pitch curves (random key, tempo 0.8–1.2x, drift, partial singing,
 import numpy as np
 import pytest
 
-from pipeline.compare import circ, circ_dist, compare, downsample, method_b
+from pipeline.compare import circ, circ_dist, compare, downsample, locate, method_b
 from simulate import BALLAD, OTHER, PENTA, fake_user, random_melody, render, singer_curve
 
 
@@ -75,7 +75,8 @@ def test_dtw_brain_simulated_singers(name, melody):
         err = circ_dist(r["shift"], true)
         exact += err == 0
         within1 += err <= 1
-        confident_wrong += r["confident"] and err != 0
+        # halfway between two keys (the fake singer drifts flat): fine, if the app says so
+        confident_wrong += r["confident"] and err != 0 and true not in (r["between"] or [])
     assert exact / n >= 0.95, f"{name}: exact {exact / n:.1%}"
     assert within1 / n >= 0.99, f"{name}: within ±1 {within1 / n:.1%}"
     assert confident_wrong / n <= 0.01, f"{name}: confident but wrong {confident_wrong}"
@@ -117,3 +118,32 @@ def test_low_confidence_cases():
         noise = render(rng, [(int(rng.integers(55, 75)), .5) for _ in range(24)], note_err=.3)
         conf += compare(singer, other)["confident"] + compare(singer, noise)["confident"]
     assert conf / 120 <= 0.05, f"confident on wrong input {conf}/120"
+
+
+def test_singing_between_two_keys_is_still_confident():
+    """Real case ("Vệt nắng", 2026-12-15): the user sang at -5.5. -5 and -6 both fit; that is no reason for doubt."""
+    rng = np.random.default_rng(5)
+    singer = singer_curve(rng, BALLAD)
+    n, sure = 60, 0
+    for _ in range(n):
+        true, user = fake_user(rng, BALLAD)
+        r = compare(singer, user + 0.5)
+        assert circ_dist(r["exact"], true + 0.5) <= 1.0
+        assert circ_dist(r["shift"], true + 0.5) <= 1.0
+        sure += r["confident"]
+    assert sure / n >= 0.85, f"confident on {sure}/{n}"
+
+
+def test_locate_finds_another_verse_and_ignores_the_key_lift():
+    """The user sings the first chorus. The last chorus is the same melody one key higher."""
+    rng = np.random.default_rng(8)
+    chorus, verse = render(rng, BALLAD), render(rng, random_melody(rng))
+    gap = np.full(300, np.nan)
+    song = np.concatenate([verse, gap, chorus, gap, verse, gap, chorus + 1])
+    first = len(verse) + len(gap)
+    user = render(rng, [(n - 3, d) for n, d in BALLAD], tempo=1.1)
+    a, b = locate(song, user)
+    r = compare(song[a:b], user)
+    assert r["confident"]
+    at_first = abs(a + 500 - first) < 300
+    assert r["shift"] == (-3 if at_first else -4)      # the same real notes, measured against that chorus

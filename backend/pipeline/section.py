@@ -24,7 +24,7 @@ MAX_LEAD_S = 1.0      # the part must start with singing (within 1 s), not with 
 PERCENTILE = 90
 TIE_SEMITONES = 0.3   # windows this close to the best score count as a tie
 MARGIN_S = 5          # extra singer pitch on each side for the brain (compare.py)
-RULE = 3              # bump when the part rule changes: saved parts made by an older rule are redone
+RULE = 4              # bump when the part rule changes: saved parts made by an older rule are redone
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 
@@ -95,6 +95,13 @@ def find_candidates(midi: np.ndarray, n: int = 3, window_s: float = WINDOW_S, st
             return find_candidates(midi, n, window_s, step_s, 0.15, None)
         raise RuntimeError("Could not find a sung part in this song (vocals too quiet or missing).")
     return out
+
+
+def lowest_part(midi: np.ndarray) -> dict:
+    """The sung 15 s with the lowest low notes (the mirror of the hardest part)."""
+    p = find_section(-np.asarray(midi))
+    a, b = int(p["start_s"] * FPS), int(p["end_s"] * FPS)
+    return _window(midi, a, b - a)
 
 
 def singer_part(midi: np.ndarray, section: dict, margin_s: float = MARGIN_S) -> np.ndarray:

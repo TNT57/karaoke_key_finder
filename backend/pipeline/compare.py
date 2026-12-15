@@ -1,35 +1,42 @@
 """Step 8 — the BRAIN: compare singer vs user -> key shift in semitones + confidence.
 
 The user sings ALONE (no music): different tempo and timing, may start late or stop early,
-may drift, may sing one octave lower. So we ignore timing and octave:
+may drift, may sing one octave lower, and often sits BETWEEN two keys. So:
 
-Main method — "DTW + try all 12 shifts" (transposition-invariant subsequence DTW):
-  for k in -6..+5:  C[i, j] = min(|circ(user[i] - singer[j] - k)|, 2)
-                    D, wp = dtw(C, subseq=True)     # whole user ~ any part of the singer
-                    score_k = min(D[-1, :]) / len(wp)
-  shift = argmin score_k   (always in -6..+5, octave folding built in)
+Main method — transposition-invariant subsequence DTW:
+  for k in -6..+5.5 (half steps):  C[i, j] = min(|circ(user[i] - singer[j] - k)|, 2)
+                                   D, wp = dtw(C, subseq=True)   # whole user ~ any part of the singer
+                                   score_k = min(D[-1, :]) / len(wp)
+  best k, moved by the median leftover along the path -> "exact" (e.g. -5.5)
+  shift = the whole step next to it that fits best (always -6..+5, octave folding built in)
+
+Where: first the part the app offered. If that is not convincing, the whole song: people often sing
+another verse than the one they heard (locate()).
 
 Confidence (all must pass, else "please sing again"):
   - enough singing heard
-  - best score low enough (sang the right part, roughly in tune)
-  - clear winner (gap between best and 2nd best)
-  - Method B (pitch-class histogram) agrees within ±1 semitone, measured circularly
+  - best score low enough (sang this song, roughly in tune)
+  - clear winner: the gap to the best key that is NOT a neighbour (>= 1.5 steps away). A neighbour is
+    no rival: somebody between -5 and -6 fits both.
+Method B (pitch-class histogram) is still reported, but no longer decides: it cannot see half steps and
+did not agree on a real recording that was right (2026-12-15).
 """
 import warnings
 
 import numpy as np
 
-SHIFTS = np.arange(-6, 6)       # -6 .. +5
 DOWN = 5                        # 10 ms -> 50 ms frames
 CAP = 2.0                       # cost cap (ignore glitches)
 
-# Confidence thresholds — calibrated on simulated singers (2026-12-11, see CLAUDE.md section 9):
-# good singers' best score <= 0.47 (99th pct 0.42); wrong song / random notes mostly > 0.5.
-# Re-check on Nathan's real recordings (Phase 1 real test).
+# Confidence limits, set on 2026-12-15 with 4 real recordings: against the right song (3 of 4 pass) and against
+# 61 wrong songs (none passes; the closest had score 0.403 with gap < 0.12). Few voices so far: re-check with more.
 MIN_USER_VOICED_S = 3.0
-MAX_BEST_SCORE = 0.55
+MAX_BEST_SCORE = 0.42
 MIN_GAP = 0.12
-MAX_B_DISAGREE = 1
+NEIGHBOUR = 1.5                 # keys closer than this are the same answer, not a rival
+GRID = np.arange(-6, 6, 0.5)    # keys to try
+TIE = (0.35, 0.65)              # this far above a whole step = "between two keys"
+LOCATE_MARGIN_S = 5
 
 
 def circ(x):
@@ -65,18 +72,12 @@ def downsample(midi: np.ndarray, factor: int = DOWN) -> np.ndarray:
     return _voiced_blocks(midi, factor)[0]
 
 
-def align_user(s50: np.ndarray, s_idx: np.ndarray, u50: np.ndarray, k: int, fps: int = 100) -> list:
-    """For the chosen shift k, follow the DTW path and put the user's notes on the singer's timeline,
+def align_user(s50: np.ndarray, s_idx: np.ndarray, u50: np.ndarray, k: float, fps: int = 100) -> list:
+    """For the found key k, follow the DTW path and put the user's notes on the singer's timeline,
     moved into the singer's key (user - k) and folded to the singer's octave.
     Returns [[seconds from the start of the singer array, midi], ...] — one point per singer frame.
-    If the notes sit on the singer's line, the shift is right (a visual check of the result)."""
-    import librosa
-    C = np.minimum(np.abs(circ(u50[:, None] - s50[None, :] - k)), CAP)
-    _, wp = librosa.sequence.dtw(C=C, subseq=True)
-    if C.shape[0] > C.shape[1]:
-        # librosa 1.0.1 flips the path's columns when C has more rows than columns (it assumes it
-        # transposed C itself, but it does not when C is given). Flip back to (user i, singer j).
-        wp = wp[:, ::-1]
+    If the notes sit on the singer's line, the key is right (a visual check of the result)."""
+    _, wp = _dtw(u50, s50, k)
     per_j: dict[int, list[float]] = {}
     for i, j in wp[::-1]:
         v = u50[i] - k
@@ -86,16 +87,54 @@ def align_user(s50: np.ndarray, s_idx: np.ndarray, u50: np.ndarray, k: int, fps:
             for j, vs in sorted(per_j.items())]
 
 
-def dtw_costs(singer50: np.ndarray, user50: np.ndarray) -> np.ndarray:
-    """Score for each shift k in -6..+5 (lower = better fit)."""
+def _dtw(u50: np.ndarray, s50: np.ndarray, k: float) -> tuple[float, np.ndarray]:
+    """(score, path) for shift k. path rows = (user i, singer j)."""
     import librosa
-    costs = np.empty(len(SHIFTS))
-    diff = user50[:, None] - singer50[None, :]
-    for idx, k in enumerate(SHIFTS):
-        C = np.minimum(np.abs(circ(diff - k)), CAP)
-        D, wp = librosa.sequence.dtw(C=C, subseq=True)
-        costs[idx] = D[-1, :].min() / len(wp)
-    return costs
+    C = np.minimum(np.abs(circ(u50[:, None] - s50[None, :] - k)), CAP)
+    D, wp = librosa.sequence.dtw(C=C, subseq=True)
+    if C.shape[0] > C.shape[1]:
+        # librosa 1.0.1 flips the path's columns when C has more rows than columns (it assumes it
+        # transposed C itself, but it does not when C is given). Flip back to (user i, singer j).
+        wp = wp[:, ::-1]
+    return float(D[-1, :].min() / len(wp)), wp
+
+
+def match(s50: np.ndarray, u50: np.ndarray) -> dict:
+    """Best key (also between two whole steps) for the user's notes against these singer notes."""
+    costs = np.array([_dtw(u50, s50, k)[0] for k in GRID])
+    exact = float(GRID[costs.argmin()])
+    score, wp = _dtw(u50, s50, exact)
+    for _ in range(2):                                  # fine tuning: the median leftover along the path
+        left = circ(u50[wp[:, 0]] - s50[wp[:, 1]] - exact)
+        near = np.abs(left) < 1
+        if near.sum() < 10:
+            break
+        k = float(circ(exact + np.median(left[near])))
+        new_score, new_wp = _dtw(u50, s50, k)
+        if new_score >= score:
+            break
+        exact, score, wp = k, new_score, new_wp
+    whole = {int(k): float(c) for k, c in zip(GRID, costs) if k == int(k)}
+    shift = min((int(circ(np.floor(exact))), int(circ(np.ceil(exact)))), key=lambda k: whole[k])
+    rivals = costs[circ_dist(GRID, exact) >= NEIGHBOUR]
+    return {"shift": shift, "exact": exact, "score": score, "gap": float(rivals.min() - score),
+            "costs": whole, "span": (int(wp[:, 1].min()), int(wp[:, 1].max()))}
+
+
+def between(exact: float) -> list[int] | None:
+    """[lower, upper] when the user sang about halfway between two keys (both are right), else None."""
+    low = np.floor(exact)
+    return [int(circ(low)), int(circ(low + 1))] if TIE[0] <= exact - low <= TIE[1] else None
+
+
+def locate(song_midi: np.ndarray, user_midi: np.ndarray, fps: int = 100) -> tuple[int, int]:
+    """Where in the WHOLE song did the user sing? (start, end) frames with a margin.
+    Only the place is used: a song that goes up a key at the end fits two keys, so the key is measured
+    again at the place itself."""
+    s50, idx = _voiced_blocks(song_midi)
+    a, b = match(s50, downsample(user_midi))["span"]
+    m = LOCATE_MARGIN_S * fps
+    return max(0, int(idx[a]) * DOWN - m), min(len(song_midi), (int(idx[b]) + 1) * DOWN + m)
 
 
 def method_b(singer: np.ndarray, user: np.ndarray) -> int:
@@ -121,43 +160,36 @@ def compare(singer_midi: np.ndarray, user_midi: np.ndarray, fps: int = 100) -> d
     if len(s50) < 20:
         raise ValueError("Singer section has almost no singing — cannot compare.")
     if len(u50) < 10:
-        return {"shift": 0, "confident": False, "best_score": None, "gap": None,
+        return {"shift": 0, "exact": 0.0, "between": None, "confident": False, "best_score": None, "gap": None,
                 "method_b_shift": None, "user_voiced_s": round(user_voiced_s, 1),
                 "costs": {}, "reasons": ["too_little_singing"], "aligned_user": []}
 
-    costs = dtw_costs(s50, u50)
-    order = np.argsort(costs)
-    best, second = int(order[0]), int(order[1])
-    shift = int(SHIFTS[best])
-    gap = float(costs[second] - costs[best])
-    b = method_b(singer_midi, user_midi)
-
+    m = match(s50, u50)
     reasons = []
     if user_voiced_s < MIN_USER_VOICED_S:
         reasons.append("too_little_singing")
-    if costs[best] > MAX_BEST_SCORE:
-        reasons.append("poor_match")           # wrong part, or very out of tune
-    if gap < MIN_GAP:
+    if m["score"] > MAX_BEST_SCORE:
+        reasons.append("poor_match")           # another song, or very out of tune
+    if m["gap"] < MIN_GAP:
         reasons.append("no_clear_winner")
-    if circ_dist(b, shift) > MAX_B_DISAGREE:
-        reasons.append("methods_disagree")
 
     return {
-        "shift": shift,
+        "shift": m["shift"],
+        "exact": round(m["exact"], 2),
+        "between": between(m["exact"]),
         "confident": not reasons,
-        "best_score": round(float(costs[best]), 3),
-        "gap": round(gap, 3),
-        "method_b_shift": b,
+        "best_score": round(m["score"], 3),
+        "gap": round(m["gap"], 3),
+        "method_b_shift": method_b(singer_midi, user_midi),
         "user_voiced_s": round(user_voiced_s, 1),
-        "costs": {int(k): round(float(c), 3) for k, c in zip(SHIFTS, costs)},
+        "costs": {k: round(c, 3) for k, c in m["costs"].items()},
         "reasons": reasons,
-        "aligned_user": align_user(s50, s_idx, u50, shift, fps),
+        "aligned_user": align_user(s50, s_idx, u50, m["exact"], fps),
     }
 
 
 REASON_TEXT = {
     "too_little_singing": "I could not hear enough singing. Sing a bit longer and closer to the mic.",
     "poor_match": "Your singing did not match the melody well. Try the same part again.",
-    "no_clear_winner": "Two keys fit almost equally well. Please sing again.",
-    "methods_disagree": "My two checks did not agree. Please sing again.",
+    "no_clear_winner": "Two different keys fit almost equally well. Please sing again, a bit longer.",
 }

@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import Player from "@/components/Player";
 import Recorder from "@/components/Recorder";
 import SongPicker from "@/components/SongPicker";
+import VoiceCheck from "@/components/VoiceCheck";
+import KeyFit from "@/components/KeyFit";
+import { loadVoice, Voice } from "@/lib/voice";
 import {
   api,
   JobStatus,
@@ -18,7 +21,7 @@ import {
 } from "@/lib/api";
 import { OverlayChart, PartChart, SongOverview } from "@/components/NoteCharts";
 
-type Screen = "pick" | "choose" | "processing" | "record" | "result" | "player" | "quick-shift" | "quick-player";
+type Screen = "pick" | "choose" | "processing" | "voice" | "record" | "result" | "player" | "quick-shift" | "quick-player";
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
@@ -46,6 +49,7 @@ export default function Home() {
   const [ksBusy, setKsBusy] = useState<string | null>(null);
   const [quickReady, setQuickReady] = useState(false);
   const [notes, setNotes] = useState<SongView | null>(null);
+  const [voice, setVoice] = useState<Voice | null>(null);
   // Elapsed seconds of the step that is running now (ticks on the processing screen).
   const [stepStart, setStepStart] = useState<{ step: string | null; t: number }>({ step: null, t: 0 });
   const [now, setNow] = useState(0);
@@ -106,7 +110,9 @@ export default function Home() {
       }
       if (st.steps?.length) await new Promise((r) => setTimeout(r, 900)); // let the last ✓ be seen
       if (sig.cancelled) return;
-      setScreen("record");
+      const v = voice ?? loadVoice();
+      setVoice(v);
+      setScreen(v ? "record" : "voice");
     } catch (e) {
       if ((e as Error).message !== "cancelled") setError((e as Error).message);
     }
@@ -158,7 +164,7 @@ export default function Home() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.sendRecording(video.video_id, blob, filename);
+      const r = await api.sendRecording(video.video_id, blob, filename, voice);
       setResult(r);
       setShift(r.shift);
       setScreen("result");
@@ -299,7 +305,26 @@ export default function Home() {
         </div>
       )}
 
+      {/* Once per phone: lowest and highest comfortable note */}
+      {screen === "voice" && (
+        <VoiceCheck
+          onDone={(v) => {
+            setVoice(v);
+            setScreen("record");
+          }}
+          onSkip={() => setScreen("record")}
+        />
+      )}
+
       {/* Screen 2: listen + record */}
+      {screen === "record" && (
+        <p className="small muted voice-line">
+          {voice ? <>Your voice: <b>{voice.low_note}–{voice.high_note}</b>. </> : "No voice check yet. "}
+          <button className="link inline" onClick={() => setScreen("voice")} disabled={busy}>
+            {voice ? "Not you? Check again" : "Do it now (20 seconds)"}
+          </button>
+        </p>
+      )}
       {screen === "record" && video && (
         <Recorder
           key={notes?.section.start_s ?? "clip"}
@@ -312,14 +337,19 @@ export default function Home() {
               ? (ph) => (
                   <>
                     <SongOverview view={notes} />
-                    <p className="chart-cap">The whole song. The pink box is the part you will sing.</p>
+                    <p className="chart-cap">
+                      The whole song, from {notes.range.low_note} to {notes.range.high_note}. The pink box is the part you
+                      will sing{Math.abs(notes.section.start_s - notes.range.high_part.start_s) < 1 ? ": the highest one" : ""}.
+                      {notes.range.lift &&
+                        ` This song goes up ${notes.range.lift.steps} step${notes.range.lift.steps > 1 ? "s" : ""} near the end (about ${mmss(notes.range.lift.at_s)}). The app counts that.`}
+                    </p>
                     {(notes.section.candidates?.length ?? 0) > 1 && (
                       <div className="parts">
                         <p className="chart-cap">
                           Does this part have no words (only &quot;aaa&quot; or &quot;hú&quot;)? Sing another high part:
                         </p>
                         <div className="part-btns" role="group" aria-label="Choose the part to sing">
-                          {notes.section.candidates!.map((c) => {
+                          {notes.section.candidates!.map((c, i) => {
                             const on = Math.abs(c.start_s - notes.section.start_s) < 1;
                             return (
                               <button
@@ -329,7 +359,7 @@ export default function Home() {
                                 disabled={partBusy || busy || on}
                                 onClick={() => pickPart(c.start_s)}
                               >
-                                {mmss(c.start_s)}–{mmss(c.end_s)} <span>up to {c.high_note}</span>
+                                {mmss(c.start_s)}–{mmss(c.end_s)} <span>{i === 0 ? "highest, " : ""}up to {c.high_note}</span>
                               </button>
                             );
                           })}
@@ -361,7 +391,7 @@ export default function Home() {
             </div>
           </div>
           {result.confident ? (
-            <p className="good" style={{ marginTop: 12 }}>Confident result.</p>
+            <p className="good" style={{ marginTop: 12 }}>I heard your key clearly.</p>
           ) : (
             <div className="warn" style={{ marginTop: 12 }}>
               <p>
@@ -374,6 +404,12 @@ export default function Home() {
               ))}
             </div>
           )}
+          {result.confident && result.between && Math.abs(result.between[0] - result.between[1]) === 1 && result.fit?.verdict !== "move" && (
+            <p className="small">
+              You sang between {sign(Math.min(...result.between))} and {sign(Math.max(...result.between))}. Both are right: try the two.
+            </p>
+          )}
+          <KeyFit result={result} />
           {result.overlay && result.overlay.user.length > 0 && (
             <div className="verify">
               <h3>Check it yourself</h3>
@@ -381,12 +417,14 @@ export default function Home() {
               <p className="legend">
                 <span className="swatch line" aria-hidden /> The singer
                 <span className="swatch dot" aria-hidden /> You,{" "}
-                {result.shift === 0
+                {result.sung_shift === 0
                   ? "as you sang"
-                  : `moved ${Math.abs(result.shift)} step${Math.abs(result.shift) > 1 ? "s" : ""} ${result.shift < 0 ? "up" : "down"}`}
+                  : `moved ${Math.abs(result.sung_shift)} step${Math.abs(result.sung_shift) > 1 ? "s" : ""} ${result.sung_shift < 0 ? "up" : "down"}`}
               </p>
               <p className="chart-cap">
-                {result.shift === 0
+                {result.sung_at &&
+                  `You sang the part at about ${mmss(result.sung_at.start_s)}, not the one you heard. That is fine. `}
+                {result.sung_shift === 0
                   ? "Your notes are drawn on the singer's melody."
                   : `Your notes are moved into the singer's key, then drawn on the singer's melody.`}{" "}
                 If the blue dots sit on the pink line, the key is right. Octaves do not matter.
@@ -400,9 +438,25 @@ export default function Home() {
           <div className="stack">
             {result.confident ? (
               <>
-                <button className="primary big" onClick={() => setScreen("player")}>
+                <button
+                  className="primary big"
+                  onClick={() => {
+                    setShift(result.shift);
+                    setScreen("player");
+                  }}
+                >
                   Play the music in my key
                 </button>
+                {result.sung_shift !== result.shift && (
+                  <button
+                    onClick={() => {
+                      setShift(result.sung_shift);
+                      setScreen("player");
+                    }}
+                  >
+                    Use {sign(result.sung_shift)}, the key I sang
+                  </button>
+                )}
                 <button onClick={() => setScreen("record")}>Sing again</button>
               </>
             ) : (
@@ -433,6 +487,14 @@ export default function Home() {
             shift={shift}
             onShift={setShift}
             mode="key"
+            spots={
+              notes && (source === "music" || ks?.video_offset != null)
+                ? {
+                    high: Math.max(0, notes.range.high_part.start_s + (source === "music" ? 0 : ks!.video_offset!)),
+                    low: Math.max(0, notes.range.low_part.start_s + (source === "music" ? 0 : ks!.video_offset!)),
+                  }
+                : null
+            }
           >
             {ks && (
               <div className="card small">

@@ -158,6 +158,27 @@ audio { width: 100%; margin: 10px 0 4px; color-scheme: dark; }
 .row3 button { padding: 11px 6px; }
 .row3 .ok { background: rgba(127, 224, 166, .14); border-color: rgba(127, 224, 166, .5); color: var(--good); font-weight: 700; }
 
+.row2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 8px 0 16px; }
+.row2 button { padding: 11px 6px; }
+
+/* ---------- voice check + which keys fit ---------- */
+.voice-line { margin-bottom: 12px; }
+.ends { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 14px; }
+.end { opacity: .65; }
+.end.on, .end:has(.end-note) { opacity: 1; }
+.end-head { display: flex; align-items: baseline; gap: 12px; }
+.end-note { color: var(--key); font-weight: 800; font-size: 1.25rem; }
+.keys { list-style: none; padding: 0; margin: 14px 0 0; display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; }
+.k {
+  position: relative; text-align: center; padding: 8px 0 16px; border-radius: 6px;
+  font-size: .8125rem; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--booth-2);
+}
+.k.fits { background: rgba(79, 227, 210, .2); color: var(--lyric); }
+.k.best { background: var(--key); color: #0b2a28; font-weight: 800; }
+.sung { position: absolute; left: 50%; bottom: 5px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--wipe); }
+.swatch.fitbox { width: 14px; height: 14px; border-radius: 4px; background: rgba(79, 227, 210, .35); }
+.swatch.sungdot { width: 8px; height: 8px; border-radius: 50%; background: var(--wipe); margin-left: 6px; }
+
 /* ---------- live steps while the song is prepared ---------- */
 .psteps { list-style: none; padding: 0; margin: 12px 0 4px; display: flex; flex-direction: column; gap: 12px; }
 .pstep { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: start; }

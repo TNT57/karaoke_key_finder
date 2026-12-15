@@ -6,6 +6,7 @@ karaoke(video_id, shift)     step 10: shifted music-only track (MP3, cached)
 quick(video_id, shift)       Quick mode: shift the downloaded audio itself (no splitting)
 """
 import json
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,7 +14,7 @@ from typing import Callable
 
 import numpy as np
 
-from . import audio, compare, download, pitch, section, separate, shift, view
+from . import audio, compare, download, pitch, section, separate, shift, view, voice
 from .paths import song_dir
 
 MAX_SHIFT = 12
@@ -55,7 +56,12 @@ def prepare(video_id: str, progress: Progress = _noop) -> dict:
     step("downloading", lambda: download.download(video_id))
     step("separating", lambda: separate.separate(folder))
     midi = step("reading_notes", lambda: pitch.singer_pitch(folder))
-    sec = step("finding_part", lambda: section.make_section(folder, midi))
+    def find_parts():
+        sec = section.make_section(folder, midi)
+        voice.song_range(folder, midi)
+        return sec
+
+    sec = step("finding_part", find_parts)
     plot = folder / "pitch_plot.png"
     if not plot.exists():
         meta = download.read_meta(video_id) or {}
@@ -89,8 +95,26 @@ def singer_part(video_id: str) -> np.ndarray:
     return section.singer_part(midi, sec)
 
 
-def analyze(video_id: str, recording: Path, keep: bool = True) -> dict:
-    """Steps 7–8: any audio format -> 16 kHz mono wav -> pitch -> brain."""
+def find_key(midi: np.ndarray, sec: dict, user: np.ndarray) -> tuple[dict, dict]:
+    """(result, the part it was compared with). First the offered part; if that is not convincing, the place
+    in the whole song where the user's notes fit (people often sing another verse). The offered part stays
+    the answer unless the other place is clearly right."""
+    r = compare.compare(section.singer_part(midi, sec), user)
+    if r["confident"] or "too_little_singing" in r["reasons"]:
+        return r, sec
+    a, b = compare.locate(midi, user)
+    other = compare.compare(midi[a:b], user) if np.isfinite(midi[a:b]).sum() >= pitch.FPS * 2 else r
+    if not other["confident"]:
+        return r, sec
+    margin = section.MARGIN_S
+    return other, {"start_s": a / pitch.FPS + margin, "end_s": b / pitch.FPS - margin}
+
+
+def analyze(video_id: str, recording: Path, keep: bool = True,
+            voice_range: tuple[float, float] | None = None) -> dict:
+    """Steps 7–8: any audio format -> 16 kHz mono wav -> pitch -> brain.
+    With a voice check (lowest, highest comfortable note) also: does the whole song fit at that key?
+    "sung_shift" = the key the user sang in, "shift" = the key to use."""
     if not is_prepared(video_id):
         raise RuntimeError("Song is not prepared yet.")
     folder = song_dir(video_id)
@@ -102,15 +126,32 @@ def analyze(video_id: str, recording: Path, keep: bool = True) -> dict:
     user = pitch.pitch_from_file(wav)
     midi = pitch.singer_pitch(folder)
     sec = json.loads((folder / "section.json").read_text(encoding="utf-8"))
-    result = compare.compare(section.singer_part(midi, sec), user)
-    result["overlay"] = view.overlay(midi, sec, result.pop("aligned_user"))
+    result, where = find_key(midi, sec, user)
+    result["sung_at"] = None if where is sec else {k: round(where[k], 1) for k in ("start_s", "end_s")}
+    result["overlay"] = view.overlay(midi, where, result.pop("aligned_user"))
     result["messages"] = [compare.REASON_TEXT[r] for r in result["reasons"]]
     result["recording"] = wav.name
+    result["sung_shift"] = result["shift"]
+    result["voice"] = result["fit"] = None
+    if voice_range:
+        result["voice"] = {"low": voice_range[0], "high": voice_range[1]}
+        result["fit"] = voice.fit(voice.song_range(folder, midi), *voice_range, sung=result)
+        result["shift"] = result["fit"]["key"]
     if keep:  # kept for calibrating the thresholds on real voices (data/ is gitignored)
         (rec_dir / f"rec_{stamp}.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     else:
         wav.unlink(missing_ok=True)
     return result
+
+
+def read_voice(recording: Path, which: str) -> dict:
+    """One voice-check recording -> the lowest / highest note that was held. Nothing is saved."""
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = Path(tmp) / "voice.wav"
+        audio.to_wav(recording, wav, sr=pitch.SR, channels=1)
+        y = audio.load_mono_16k(wav)
+    m = voice.held_note(pitch.fix_octaves(pitch.pitch_from_array(y), y), which)
+    return {"midi": None if m is None else round(m, 2), "note": None if m is None else section.note_name(m)}
 
 
 def _check_shift(semitones: int) -> int:

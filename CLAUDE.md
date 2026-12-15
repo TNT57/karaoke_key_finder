@@ -3,12 +3,12 @@
 ## 0. Current status — READ THIS FIRST
 
 **Update 2026-12-12:** PR #1 merged, default branch = `main`, work is on branch `phase0-setup`.
-Phases 0–3 are built: pipeline + CLI + tests (all pass; 204/204 real-song cases on 17 songs, 2026-12-15), FastAPI backend, Next.js website
+Phases 0–3 are built: pipeline + CLI + tests (all pass; 204/204 real-song cases on 17 songs with the reworked key finder, 2026-12-15), FastAPI backend, Next.js website
 ("karaoke room screen" design), HTTPS for phones (`scripts/start.ps1 -Phone`). Tested end to end in a browser with a
 fake microphone (singer shifted −3 → answer −3, confident) and Quick mode (−2 track in ~50 s).
 **Not done:** Nathan's real singing test (decision gate, 5 songs + 20-s voice check),
 confidence thresholds calibrated on real recordings (Method B rule kept as the spec says; see README "Tips").
-(Done 2026-12-13: home Wi-Fi "EXETEL 9EE1E8 2.4G" set to Private; firewall rule "Karaoke Key Finder" allows TCP 3443 on Private networks only. Nathan confirmed the mic works on his iPhone via https://192.168.20.30:3443.)
+(Done 2026-12-13: home Wi-Fi "EXETEL 9EE1E8 2.4G" set to Private; firewall rule "Karaoke Key Finder" allows TCP 3443 on Private networks only. Nathan confirmed the mic works on his iPhone via https://192.168.20.30:3443. The laptop's address changes: it was .42 on 2026-12-15 → run `scripts/make_cert.ps1` again.)
 How to run: README.md.
 
 ### Handover notes from 2026-12-11 (older)
@@ -113,7 +113,7 @@ Output shown to the user:
 - Phone app (MVP is a website that works on phone browsers)
 - User accounts, login, database, payments
 - ~~Lyrics display~~ — added 2026-12-13 at Nathan's request (see decisions log). Automatic timing would need Whisper (ask first)
-- Voice-range test screen (backup plan only — see 6.3d)
+- ~~Voice-range test screen~~ — added 2026-12-15 at Nathan's request (6.3e)
 
 ### Planned right after the core works (Step 1.8)
 - Use an existing karaoke track from YouTube (less vocal bleed) and shift it to the user's key — see 6.6.
@@ -201,12 +201,18 @@ karaoke_key_finder/
 - Slide a **15-second window** over the singer's pitch, moving 1 second each time.
 - Skip windows where less than 50% of frames have singing, and windows that do not start with singing (> 1 s of silence first). (Was 40%; changed after the first real test, see decisions log 2026-12-13.)
 - Score each window by the **90th percentile** of its MIDI notes (= "how high the high notes are", ignoring rare glitches).
+- The highest / lowest held notes are checked for octave misreads first (`pitch.fix_octaves`), see decisions log 2026-12-15.
+- The lowest part is the mirror (`lowest_part`). The user never has to know which part is highest or lowest.
 - Pick the highest-scoring window. Save start/end time in `section.json` and cut `section_clip.wav` from the **original** song (so the user hears the melody before singing it alone).
 - **Check in Step 1.3:** demucs puts ALL voices (lead + harmonies + ad-libs) in `vocals.wav`. In a chorus, crepe may jump to a high backing voice and think it is the melody. Look at the pitch plot on real Vpop songs. If this is a problem, ask Nathan before adding a lead-vocal model.
 
 ### 6.3 Compare singer vs user (`compare.py`) — the BRAIN
 
 The user sings **alone, without music**. So their tempo and timing differ from the singer's, they may start late or stop early, they may drift off pitch, and they may sing one octave lower. The brain must ignore timing and octave, and find the key shift.
+
+**Since 2026-12-15 (see decisions log) `compare.py` differs from the first plan below:** half steps (−5.5 is an answer,
+`between`), a neighbour key is no rival in the gap, limits 0.42 / 0.12, Method B is only reported, and when the offered
+part does not fit, the whole song is searched (`song.find_key`).
 
 **Main method — "DTW + try all 12 shifts"** (transposition-invariant subsequence DTW):
 1. Singer: pitch of the section, plus ~5 s margin on each side. User: pitch of the recording.
@@ -249,6 +255,14 @@ Singing alone fixes the "copying the music" problem of singing along. Two human 
 - **Starting note:** people choose the key from the first notes, then strain on the high notes.
 
 The comfort check (6.4) catches these. The real test (Phase 1) shows if they are a real problem. **Backup plan** if the real test fails: a 20-second voice check (lowest + highest comfortable note), then fit the song's note range into the user's range (the idea behind range-matching apps like Singing Carrots). Record this voice check during the real test, so the data is ready.
+
+### 6.3e Voice check + key fit (`voice.py`, built 2026-12-15)
+- Once per phone (localStorage; nothing is saved on the laptop): hold one easy low note and one easy high note.
+- `song_range`: the song's lowest / highest held notes (2% / 98% of the held time), where those parts are, and a key lift
+  near the end. Cached in `range.json`.
+- `fit`: the keys where both ends stay inside the voice. The sung key is kept when it fits (`agree`), else the nearest key
+  that fits (`move`); unclear recording → the middle (`voice_only`); song too wide → a compromise, high notes first (`too_wide`).
+- The player has "Highest part" / "Lowest part" buttons: the real test is to sing those two in the new key.
 
 ### 6.4 Comfort check
 - Ask: **Too high / Just right / Too low** → shift −1 / done / +1, then the user can sing or listen again. Also manual −/+ buttons.
@@ -409,3 +423,19 @@ still be downloaded: a web page cannot reach the sound inside YouTube's player. 
 one start offset). On 7 karaoke videos: the 5 with the original arrangement match 0.56–0.96, the 2 acoustic ones 0.02–0.03
 (→ None, limit 0.3). Sync: within ~0.05 s by playing at 0.95×/1.05×, a jump if > 1.5 s off; back in step ~4 s after a seek.
 Not tested yet: a real iPhone, and a video that starts with an ad.
+
+**2026-12-15 — the key finder was reworked (Nathan: "after all, it is Karaoke Key Finder").** The old rules were "not
+confident" on all 4 real recordings. Causes, measured:
+- *Between two keys:* "Vệt nắng" was sung at −5.5. −5 and −6 both fit, and the gap rule called that doubt. Now half steps, and
+  only keys ≥ 1.5 steps away are rivals.
+- *Another part:* one "Xin lỗi" take fits 1:52, not the offered part. Now the whole song is searched when the offered part is
+  not clear. The key is measured again at that place, because a song with a key lift fits two keys.
+- *Key lift:* 4 of 17 songs go up near the end (Vệt nắng +1, Rời bỏ +2, Ước gì +1, Hoa nở không màu +1). The highest part sits
+  there, so the voice check counts it. A key found on a late part and one found on an early part differ by the lift; both
+  are right for the notes the user sang.
+- *One take is not the best key:* two takes of one song were 3 steps apart. → voice check (6.3e).
+Limits (score ≤ 0.42, gap ≥ 0.12): 3 of 4 real recordings pass, 0 of 61 wrong-song pairs (offered part and whole-song search).
+**Only 4 recordings, and the limits were chosen on them** → check again with more voices.
+Octave misreads: pYIN checks only the highest and lowest held notes; a second test (≥ 8 steps above its surroundings + clear
+energy one octave lower) catches the ones where both readers are fooled ("Giấc mơ có thật": A5 → top note C#5).
+Not tested yet: the voice check with a real person.

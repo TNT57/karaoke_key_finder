@@ -11,6 +11,7 @@ from .compare import DOWN, blocks
 from .paths import song_dir
 from .pitch import FPS, singer_pitch
 from .section import MARGIN_S, make_section, note_name
+from .voice import song_range
 
 VIEW_FPS = FPS // DOWN          # 20 points per second for the part (50 ms)
 OVERVIEW_FACTOR = 25            # 4 points per second for the whole song
@@ -40,6 +41,7 @@ def song_view(video_id: str) -> dict:
     voiced = part[np.isfinite(part)]
     return {
         "section": sec,
+        "range": song_range(folder, midi),      # lowest / highest note of the whole song and where they are
         "duration_s": round(len(midi) / FPS, 1),
         "overview": {"fps": FPS / OVERVIEW_FACTOR, "notes": _line(midi, OVERVIEW_FACTOR)},
         "part": {"fps": VIEW_FPS, "start_s": sec["start_s"], "notes": _line(part, DOWN)},
