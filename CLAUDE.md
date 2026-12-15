@@ -1,6 +1,17 @@
 # Karaoke Key Finder — Project Brief for Claude Code
 
-## 0. Current status — READ THIS FIRST (handover, 2026-12-11)
+## 0. Current status — READ THIS FIRST
+
+**Update 2026-12-12:** PR #1 merged, default branch = `main`, work is on branch `phase0-setup`.
+Phases 0–3 are built: pipeline + CLI + tests (all pass; 204/204 real-song cases on 17 songs with the reworked key finder, 2026-12-15), FastAPI backend, Next.js website
+("karaoke room screen" design), HTTPS for phones (`scripts/start.ps1 -Phone`). Tested end to end in a browser with a
+fake microphone (singer shifted −3 → answer −3, confident) and Quick mode (−2 track in ~50 s).
+**Not done:** Nathan's real singing test (decision gate, 5 songs + 20-s voice check),
+confidence thresholds calibrated on real recordings (Method B rule kept as the spec says; see README "Tips").
+(Done 2026-12-13: home Wi-Fi "EXETEL 9EE1E8 2.4G" set to Private; firewall rule "Karaoke Key Finder" allows TCP 3443 on Private networks only. Nathan confirmed the mic works on his iPhone via https://192.168.20.30:3443. The laptop's address changes: it was .42 on 2026-12-15 → run `scripts/make_cert.ps1` again.)
+How to run: README.md.
+
+### Handover notes from 2026-12-11 (older)
 
 Steps 0.0 and 0.1 were done in a **cloud** Claude Code session, which could not run anything on the laptop (Nathan had to copy-paste every command — frustrating). From now on, work happens in a **local Claude Code session on Nathan's laptop**. **You can run commands yourself — do not ask Nathan to copy-paste commands.** Just run them (he approves in the permission prompt).
 
@@ -101,8 +112,8 @@ Output shown to the user:
 - Recognising the song from singing only (Shazam-style)
 - Phone app (MVP is a website that works on phone browsers)
 - User accounts, login, database, payments
-- Lyrics display (optional later: Whisper can transcribe Vietnamese lyrics)
-- Voice-range test screen (backup plan only — see 6.3d)
+- ~~Lyrics display~~ — added 2026-12-13 at Nathan's request (see decisions log). Automatic timing would need Whisper (ask first)
+- ~~Voice-range test screen~~ — added 2026-12-15 at Nathan's request (6.3e)
 
 ### Planned right after the core works (Step 1.8)
 - Use an existing karaoke track from YouTube (less vocal bleed) and shift it to the user's key — see 6.6.
@@ -125,7 +136,8 @@ Output shown to the user:
 | Split voice / music | `demucs` 4.1 (model `htdemucs`, two stems) | Gives `vocals.wav` + `no_vocals.wav` (→ `music.wav`). Tested OK with PyTorch 2.15; saves WAV with its own encoder. If bleed is bad: try a Roformer model via `audio-separator` (ask first) |
 | Pitch detection | `torchcrepe` | `full` model on GPU, same model for singer and user. `tiny` only as CPU fallback |
 | Brain maths | `numpy`, `scipy`, `librosa` (DTW, chroma), `soundfile` | |
-| Key shift | `pylibrb` (Rubber Band library, R3 engine `ENGINE_FINER`) | `pip install`, has Windows wheels, tested OK. Fallback: `pyrubberband` + `rubberband.exe` with `--fine` |
+| Key shift (website) | `signalsmith-stretch` 1.3.2 (MIT, WASM audio worklet) | Live in the browser, `frontend/public/vendor/`. Since 2026-12-15; see decisions log |
+| Key shift (CLI, tests) | `pylibrb` (Rubber Band library, R3 engine `ENGINE_FINER`) | `pip install`, has Windows wheels, tested OK. Fallback: `pyrubberband` + `rubberband.exe` with `--fine` |
 | Backend | Python 3.12 + FastAPI | Env with `uv`. PyTorch CUDA build from `download.pytorch.org` |
 | Frontend | Next.js (TypeScript) | Keep it minimal. Next.js `rewrites` forward `/api/*` to FastAPI, so the phone uses one address |
 | Recording in browser | MediaRecorder API | Android/desktop Chrome: webm/opus. iPhone: mp4/aac. Backend converts any format with ffmpeg |
@@ -183,17 +195,24 @@ karaoke_key_finder/
 - Keep only frames where `periodicity > 0.5` (= "someone is clearly singing here"). Other frames = silence/noise → `NaN`.
 - Convert Hz → MIDI note number: `midi = 69 + 12 * log2(f / 440)`. (1 MIDI number = 1 semitone.)
 - Speed: skip long silent parts of `vocals.wav` (low energy) before running crepe.
+- Singer only: drop notes more than 30 dB below the song's loud singing (`drop_quiet`) — demucs leftovers, see decisions log 2026-12-15.
 
 ### 6.2 Find the hardest part (`section.py`)
 - Slide a **15-second window** over the singer's pitch, moving 1 second each time.
-- Skip windows where less than 40% of frames have singing.
+- Skip windows where less than 50% of frames have singing, and windows that do not start with singing (> 1 s of silence first). (Was 40%; changed after the first real test, see decisions log 2026-12-13.)
 - Score each window by the **90th percentile** of its MIDI notes (= "how high the high notes are", ignoring rare glitches).
+- The highest / lowest held notes are checked for octave misreads first (`pitch.fix_octaves`), see decisions log 2026-12-15.
+- The lowest part is the mirror (`lowest_part`). The user never has to know which part is highest or lowest.
 - Pick the highest-scoring window. Save start/end time in `section.json` and cut `section_clip.wav` from the **original** song (so the user hears the melody before singing it alone).
 - **Check in Step 1.3:** demucs puts ALL voices (lead + harmonies + ad-libs) in `vocals.wav`. In a chorus, crepe may jump to a high backing voice and think it is the melody. Look at the pitch plot on real Vpop songs. If this is a problem, ask Nathan before adding a lead-vocal model.
 
 ### 6.3 Compare singer vs user (`compare.py`) — the BRAIN
 
 The user sings **alone, without music**. So their tempo and timing differ from the singer's, they may start late or stop early, they may drift off pitch, and they may sing one octave lower. The brain must ignore timing and octave, and find the key shift.
+
+**Since 2026-12-15 (see decisions log) `compare.py` differs from the first plan below:** half steps (−5.5 is an answer,
+`between`), a neighbour key is no rival in the gap, limits 0.42 / 0.12, Method B is only reported, and when the offered
+part does not fit, the whole song is searched (`song.find_key`).
 
 **Main method — "DTW + try all 12 shifts"** (transposition-invariant subsequence DTW):
 1. Singer: pitch of the section, plus ~5 s margin on each side. User: pitch of the recording.
@@ -237,10 +256,20 @@ Singing alone fixes the "copying the music" problem of singing along. Two human 
 
 The comfort check (6.4) catches these. The real test (Phase 1) shows if they are a real problem. **Backup plan** if the real test fails: a 20-second voice check (lowest + highest comfortable note), then fit the song's note range into the user's range (the idea behind range-matching apps like Singing Carrots). Record this voice check during the real test, so the data is ready.
 
+### 6.3e Voice check + key fit (`voice.py`, built 2026-12-15)
+- Once per phone (localStorage; nothing is saved on the laptop): hold one easy low note and one easy high note.
+- `song_range`: the song's lowest / highest held notes (2% / 98% of the held time), where those parts are, and a key lift
+  near the end. Cached in `range.json`.
+- `fit`: the keys where both ends stay inside the voice. The sung key is kept when it fits (`agree`), else the nearest key
+  that fits (`move`); unclear recording → the middle (`voice_only`); song too wide → a compromise, high notes first (`too_wide`).
+- The player has "Highest part" / "Lowest part" buttons: the real test is to sing those two in the new key.
+
 ### 6.4 Comfort check
 - Ask: **Too high / Just right / Too low** → shift −1 / done / +1, then the user can sing or listen again. Also manual −/+ buttons.
 
 ### 6.5 Key shift (`shift.py`)
+**Website: live since 2026-12-15** (`frontend/lib/useLiveTrack.ts`); the backend serves each track once, unshifted
+(`GET /songs/{id}/track?source=...`). The rest of this section is the CLI (and the tests), which still make files.
 - `pylibrb.RubberBandStretcher` with `Option.PROCESS_OFFLINE | Option.ENGINE_FINER` (R3), `pitch_scale = 2 ** (shift / 12)`, on `music.wav`. Keep stereo and the original sample rate. Output has the same length (tested).
 - `pylibrb` accepts at most 524,288 samples (~12 s) per call → feed the song in chunks (`set_max_process_size`, `study` all chunks, then `process` all chunks, then `retrieve_available` until `is_done()`). Tested: correct pitch, same length.
 - Speed (4-core CPU, measured): R3 ~26 s per 4.5-min song, R2 (`ENGINE_FASTER`) ~8 s.
@@ -296,8 +325,8 @@ Three levels, in `backend/tests/` with pytest:
 - `GET /songs/{id}/status` → current step + progress.
 - `GET /songs/{id}/section_clip` → audio of the part to sing.
 - `POST /songs/{id}/recording` (any audio format) → steps 7–8, return shift + confidence.
-- `GET /songs/{id}/karaoke?shift=-3` → shifted music as MP3 (cache each shift).
-- Quick mode: `POST /quick` {video_id} → download only (cached). Then the same `GET /songs/{id}/karaoke?shift=-2` works on the downloaded audio itself.
+- `GET /songs/{id}/track?source=music|original|<karaoke id>` → the track in its own key as MP3; the browser shifts it live.
+- Quick mode: `POST /quick` {video_id} → download only (cached). Then `GET /songs/{id}/track?source=original`.
 - Step 1.8: `POST /songs/{id}/karaoke_source` {video_id}.
 - One heavy job at a time (a simple lock). No queue system needed for MVP.
 
@@ -337,3 +366,76 @@ Must work on a phone browser on the same Wi-Fi as the laptop:
 - Phone mic needs HTTPS (browsers block the mic on plain `http://`, except `localhost`).
 - Thumbnail search and "shift an existing karaoke track" are Nathan's ideas (added to the plan).
 - Quick mode (Nathan's idea): shift a karaoke video the user already chose by a number they pick. Most common real use; cheap because it reuses `download.py` + `shift.py`.
+
+**2026-12-13 — the highest part can be a wordless ad-lib.** Nathan found it on "Đừng hỏi em" (Mỹ Tâm): 3:24–3:39 is "ngân" with no lyrics. Tested an automatic "lyrics check" (vocal onsets per second) on 12 songs: it caught the ad-libs in "Đại minh tinh" and "Hoa nở không màu" but missed "Đừng hỏi em" (a long ngân looks like one long held word), and it moved the part in other songs too. Too fragile → not shipped. Instead: section.json keeps the top 3 non-overlapping high parts (`candidates`), and the website lets the user tap another part (`POST /songs/{id}/section`). A reliable automatic fix would need lyric transcription (e.g. Whisper) — ask first.
+
+**2026-12-13 — CREPE and demucs verified.** Known-answer tests (synthetic voice, CREPE vs pYIN, demucs remix of singer A + music B): CREPE 98–99.5% within 50 cents; CREPE/pYIN agree 94–100%; key right in 18/18 remix cases. Octave slips (0–5%) exist but the brain folds octaves. Details: `research/verify_models_results.md`.
+
+**2026-12-13 — lyrics under the player (Nathan's request after his first real test).** Lyrics come from LRCLIB
+(free, time-stamped lines). Automatic timing was tested on 13 songs and **not shipped**: matching lyric lines to the
+singer's pauses (CREPE) or to the big breaks (vocal energy) was right on ballads but wrong on dense songs (Sơn Tùng's
+vocals almost never pause: backing voices + echo), and lyrics of a *different* song scored as high as the right ones,
+so the app could not know when it was wrong. Instead: the user taps the line being sung once, then the LRC times move
+the highlight (line wipe) with the music; saved per video + track. Options list ("Wrong song?") because the same name can
+be another song; options with the artist in the video title come first. Word-by-word timing for every video would need
+Whisper (speech-to-text) on vocals.wav — ask first.
+
+**2026-12-13 — first real test (Nathan, "Xin lỗi", Tuấn Ngọc live): key 0, as he expected.** But 2 of the 3 offered parts
+were bad: 0:03–0:18 was the singer *talking* (CREPE reads speech as notes) and 0:33–0:48 began with ~5 s of silence.
+Both had only ~41% "singing" (rule was ≥ 40%). Held-note share could not separate talking from singing (0.53 vs
+0.50–0.89 on sung parts), so the fix is simpler: a part needs ≥ 50% singing and must start with singing (≤ 1 s of
+silence). On 13 songs this changed only the sparse/silent-start parts (9 songs identical); "Xin lỗi" now offers 0:53
+first. Saved parts made by the old rule are redone (`section.json` "rule": 2); a part the user picked is kept.
+Real-song test: the "−15" octave case now uses +9 for low songs (−15 put "Xin lỗi" at MIDI 30–44, below any voice
+and below CREPE's 65 Hz; the app had answered "not confident" there, never a confident wrong key).
+
+**2026-12-15 — "ghost notes" from near-silent leftovers.** On "Vệt nắng cuối trời" the first offered part (4:13) had its
+"highest notes" at −43 dB: demucs leaves tiny bits of other instruments in `vocals.wav` and CREPE reads them as clear
+notes. Fix: singer notes > 30 dB below the loud level (95th percentile of the sung frames) are dropped (`pitch.drop_quiet`,
+`gate_db` in singer_pitch.npz; old files are filtered without a new CREPE run; section rule 3). −30 was chosen on 17 songs:
+it removes 1–6.5% of the notes and changes the first part only on "Vệt nắng"; −20 starts to cut real singing.
+**Not fixed:** octave slips at normal loudness ("Giấc mơ có thật" 3:27 and 4:10 read A5 where pYIN reads A4). The key is safe
+(octaves are folded) but the part choice and the "top note" text can be wrong.
+
+**Nathan's 5 test songs:** Xin lỗi (Tuấn Ngọc), Rời bỏ (Voi Bản Đôn, Nuy-vXGHGkA, part 3:42), Chia cách bình yên (Quốc Thiên,
+4iXdpA2eTlw, part 2:18), Vệt nắng cuối trời (Hoàng Bách, 8s7R42AePU8, part 3:29), Giấc mơ có thật (Lệ Quyên, q0AI6ssruDM,
+part 1:44). Parts set by hand on 3 of them (both pitch readers agree, loud, dense singing). "Xin lỗi" result: key 0 as he
+expected, but the app said **not confident** (best score 0.41, gap 0.11; the limit is 0.12) → use it to calibrate.
+
+**2026-12-15 — complete lyrics, one tap for the whole song (Nathan's request).** He had to tap again at every verse. Causes:
+LRCLIB has many versions of one song and the app took a poor one ("Chia cách bình yên": 24 lines, last chorus missing, a
+37-line one existed; "Vệt nắng cuối trời": a version without times), and some versions come from a release with another
+break length (10.3 s on "Chia cách"). `lyrics_fit.py` now scores each version against the singer's notes (singing covered by
+lines), leaves out intro lines not sung here, and corrects a break when the repeated chorus melody shows it (`steps`).
+The user still taps once (the start is only a hint, `guess`); a tap on the wrong copy of a repeated line is corrected.
+Checked by melody on 17 songs: repeats within 0.5 s on 11. Not provable on 6 (no clear repeat, e.g. "Rời bỏ", "Giấc mơ có thật",
+both "Xin lỗi"). "Xin lỗi" (Quốc Thiên) probably still needs a second tap: its repeat is 30 s later than in the lyrics,
+more than the 20 s search (a wider search matched the wrong chorus). Karaoke videos have no singer to compare with: there the
+version with the most words wins and breaks are not corrected.
+
+**2026-12-15 — live key change + karaoke video on screen (Nathan's request).** Both ideas come from his friend's repos
+(home-karaoke, karaoke-now; written permission). Nathan compared Rubber Band files with live Signalsmith Stretch blind and
+heard no difference, so the website now changes the key live: no 30–60 s wait, −/+ is heard at once. Measured in the browser:
+−6, −3, −1, +2, +5 all exact. Our Rubber Band files were up to 65 ms off the original timing; Signalsmith 0 ms.
+The karaoke video is YouTube's own player, muted (`KaraokeVideo.tsx`): only the picture, nothing downloaded. The sound must
+still be downloaded: a web page cannot reach the sound inside YouTube's player. Two sounds are possible: the video's own music
+(default, same timeline, offset 0) or the separated music + `video_offset` (`karaoke_source.py`: drum hits, 20 s windows vote for
+one start offset). On 7 karaoke videos: the 5 with the original arrangement match 0.56–0.96, the 2 acoustic ones 0.02–0.03
+(→ None, limit 0.3). Sync: within ~0.05 s by playing at 0.95×/1.05×, a jump if > 1.5 s off; back in step ~4 s after a seek.
+Not tested yet: a real iPhone, and a video that starts with an ad.
+
+**2026-12-15 — the key finder was reworked (Nathan: "after all, it is Karaoke Key Finder").** The old rules were "not
+confident" on all 4 real recordings. Causes, measured:
+- *Between two keys:* "Vệt nắng" was sung at −5.5. −5 and −6 both fit, and the gap rule called that doubt. Now half steps, and
+  only keys ≥ 1.5 steps away are rivals.
+- *Another part:* one "Xin lỗi" take fits 1:52, not the offered part. Now the whole song is searched when the offered part is
+  not clear. The key is measured again at that place, because a song with a key lift fits two keys.
+- *Key lift:* 4 of 17 songs go up near the end (Vệt nắng +1, Rời bỏ +2, Ước gì +1, Hoa nở không màu +1). The highest part sits
+  there, so the voice check counts it. A key found on a late part and one found on an early part differ by the lift; both
+  are right for the notes the user sang.
+- *One take is not the best key:* two takes of one song were 3 steps apart. → voice check (6.3e).
+Limits (score ≤ 0.42, gap ≥ 0.12): 3 of 4 real recordings pass, 0 of 61 wrong-song pairs (offered part and whole-song search).
+**Only 4 recordings, and the limits were chosen on them** → check again with more voices.
+Octave misreads: pYIN checks only the highest and lowest held notes; a second test (≥ 8 steps above its surroundings + clear
+energy one octave lower) catches the ones where both readers are fooled ("Giấc mơ có thật": A5 → top note C#5).
+Not tested yet: the voice check with a real person.
