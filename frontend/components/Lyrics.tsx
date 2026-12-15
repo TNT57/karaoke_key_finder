@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, Lyrics as LyricsData } from "@/lib/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, LyricLine, Lyrics as LyricsData } from "@/lib/api";
 
 type Props = {
   videoId: string;
@@ -12,6 +12,21 @@ type Props = {
 /** Words of a line are "sung" over about this long (only for the wipe, the line times come from the lyrics). */
 const lineEnd = (t: number, next: number | undefined, text: string) =>
   Math.min(next ?? t + 6, t + 0.55 * text.split(/\s+/).length + 0.8);
+
+/** Same words = the same line of a repeated chorus. */
+const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * The same line comes several times in a song. A tap on the wrong copy would put everything a whole verse off,
+ * so when the tapped one is far from where the lyrics should be, use the copy that fits (guess = rough start offset).
+ */
+function rightCopy(lines: LyricLine[], tapped: LyricLine, now: number, guess: number | null): number {
+  const t = tapped.t as number;
+  if (guess == null || Math.abs(now - t - guess) <= 20) return t;
+  const copies = lines.filter((l) => l.t != null && words(l.text) === words(tapped.text)).map((l) => l.t as number);
+  const best = copies.reduce((a, b) => (Math.abs(now - b - guess) < Math.abs(now - a - guess) ? b : a), t);
+  return Math.abs(now - best - guess) <= 10 ? best : t;
+}
 
 /**
  * Official lyrics under the player. The app cannot time them by itself (YouTube uploads have other intros),
@@ -43,7 +58,19 @@ export default function Lyrics({ videoId, source, audio }: Props) {
 
   const opt = data?.options[pick];
   const timed = !!opt?.synced;
-  const storeKey = opt ? `lyrics-sync:${videoId}:${source}:${opt.id}` : null;
+  // the recording of this video (a separate karaoke video has its own breaks and start)
+  const sameRecording = source === "music" || source === "original";
+  const steps = useMemo(() => (sameRecording && opt?.steps) || [], [opt, sameRecording]);
+  const guess = sameRecording ? (opt?.guess ?? null) : null;
+  const lines = useMemo(
+    () =>
+      (opt?.lines ?? []).map((l, i) => ({
+        ...l,
+        t: l.t == null ? null : steps.reduce((t, s) => (i >= s.line ? t + s.add : t), l.t),
+      })),
+    [opt, steps],
+  );
+  const storeKey = opt ? `lyrics-sync:${videoId}:${source}:${opt.id}${steps.length ? ":steps" : ""}` : null;
 
   useEffect(() => {
     setCur(-1);
@@ -54,8 +81,7 @@ export default function Lyrics({ videoId, source, audio }: Props) {
 
   // follow the music: current line + the wipe across it
   useEffect(() => {
-    if (!audio || !opt || !timed || offset == null) return;
-    const lines = opt.lines;
+    if (!audio || !timed || offset == null) return;
     let raf = 0;
     const tick = () => {
       const now = audio.currentTime - offset;
@@ -75,7 +101,7 @@ export default function Lyrics({ videoId, source, audio }: Props) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [audio, opt, timed, offset]);
+  }, [audio, lines, timed, offset]);
 
   // keep the current line in view (inside the lyrics box only, the page does not jump)
   useEffect(() => {
@@ -87,18 +113,18 @@ export default function Lyrics({ videoId, source, audio }: Props) {
   }, [cur]);
 
   const tap = useCallback(
-    (t: number | null) => {
-      if (t == null || !audio || !storeKey) return;
+    (line: LyricLine) => {
+      if (line.t == null || !audio || !storeKey) return;
       if (audio.paused && audio.currentTime < 0.5) {
         setNeedPlay(true);
         return;
       }
       setNeedPlay(false);
-      const off = audio.currentTime - t;
+      const off = audio.currentTime - rightCopy(lines, line, audio.currentTime, guess);
       setOffset(off);
       window.localStorage.setItem(storeKey, String(off));
     },
-    [audio, storeKey],
+    [audio, storeKey, lines, guess],
   );
 
   function stopFollowing() {
@@ -142,7 +168,7 @@ export default function Lyrics({ videoId, source, audio }: Props) {
             ? "Play the music first, then tap the line you are singing."
             : following
               ? "Following the music. Out of step? Tap the line you are singing."
-              : "Play the music, then tap the line you are singing. The lyrics will follow."}
+              : "Play the music, then tap the line you are singing. One tap is enough for the whole song."}
         {following && (
           <>
             {" "}
@@ -154,7 +180,7 @@ export default function Lyrics({ videoId, source, audio }: Props) {
       </p>
 
       <div className="lyrics" ref={boxRef}>
-        {opt.lines.map((ln, i) => {
+        {lines.map((ln, i) => {
           if (!ln.text)
             return (
               <div key={i} className="lyr-gap" aria-hidden ref={(el) => void (lineRefs.current[i] = el)}>
@@ -167,7 +193,7 @@ export default function Lyrics({ videoId, source, audio }: Props) {
               key={i}
               ref={(el) => void (lineRefs.current[i] = el)}
               className={`lyr-line ${state} ${state === "now" ? "wipe" : ""}`}
-              onClick={() => tap(ln.t)}
+              onClick={() => tap(ln)}
             >
               {ln.text}
             </button>

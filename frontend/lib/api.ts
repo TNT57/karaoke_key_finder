@@ -64,7 +64,12 @@ export type KeyResult = {
 
 /** One lyrics version. t = seconds in the lyrics' own audio release (null = no times). */
 export type LyricLine = { t: number | null; text: string };
-export type LyricsOption = { id: number; track: string; artist: string; duration: number | null; synced: boolean; lines: LyricLine[] };
+export type LyricsOption = { id: number; track: string; artist: string; duration: number | null; synced: boolean; lines: LyricLine[];
+  /** Breaks with another length in this recording: from this line on, add these seconds. */
+  steps?: { line: number; add: number }[];
+  /** About where the lyrics start in this recording (seconds to add). Only a hint. */
+  guess?: number | null;
+};
 export type Lyrics = { found: boolean; options: LyricsOption[]; reason?: string };
 
 export type KaraokeJob = {

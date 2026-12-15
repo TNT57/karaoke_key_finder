@@ -384,3 +384,14 @@ it removes 1–6.5% of the notes and changes the first part only on "Vệt nắn
 4iXdpA2eTlw, part 2:18), Vệt nắng cuối trời (Hoàng Bách, 8s7R42AePU8, part 3:29), Giấc mơ có thật (Lệ Quyên, q0AI6ssruDM,
 part 1:44). Parts set by hand on 3 of them (both pitch readers agree, loud, dense singing). "Xin lỗi" result: key 0 as he
 expected, but the app said **not confident** (best score 0.41, gap 0.11; the limit is 0.12) → use it to calibrate.
+
+**2026-12-15 — complete lyrics, one tap for the whole song (Nathan's request).** He had to tap again at every verse. Causes:
+LRCLIB has many versions of one song and the app took a poor one ("Chia cách bình yên": 24 lines, last chorus missing, a
+37-line one existed; "Vệt nắng cuối trời": a version without times), and some versions come from a release with another
+break length (10.3 s on "Chia cách"). `lyrics_fit.py` now scores each version against the singer's notes (singing covered by
+lines), leaves out intro lines not sung here, and corrects a break when the repeated chorus melody shows it (`steps`).
+The user still taps once (the start is only a hint, `guess`); a tap on the wrong copy of a repeated line is corrected.
+Checked by melody on 17 songs: repeats within 0.5 s on 11. Not provable on 6 (no clear repeat, e.g. "Rời bỏ", "Giấc mơ có thật",
+both "Xin lỗi"). "Xin lỗi" (Quốc Thiên) probably still needs a second tap: its repeat is 30 s later than in the lyrics,
+more than the 20 s search (a wider search matched the wrong chorus). Karaoke videos have no singer to compare with: there the
+version with the most words wins and breaks are not corrected.
