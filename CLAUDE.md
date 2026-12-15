@@ -136,7 +136,8 @@ Output shown to the user:
 | Split voice / music | `demucs` 4.1 (model `htdemucs`, two stems) | Gives `vocals.wav` + `no_vocals.wav` (→ `music.wav`). Tested OK with PyTorch 2.15; saves WAV with its own encoder. If bleed is bad: try a Roformer model via `audio-separator` (ask first) |
 | Pitch detection | `torchcrepe` | `full` model on GPU, same model for singer and user. `tiny` only as CPU fallback |
 | Brain maths | `numpy`, `scipy`, `librosa` (DTW, chroma), `soundfile` | |
-| Key shift | `pylibrb` (Rubber Band library, R3 engine `ENGINE_FINER`) | `pip install`, has Windows wheels, tested OK. Fallback: `pyrubberband` + `rubberband.exe` with `--fine` |
+| Key shift (website) | `signalsmith-stretch` 1.3.2 (MIT, WASM audio worklet) | Live in the browser, `frontend/public/vendor/`. Since 2026-12-15; see decisions log |
+| Key shift (CLI, tests) | `pylibrb` (Rubber Band library, R3 engine `ENGINE_FINER`) | `pip install`, has Windows wheels, tested OK. Fallback: `pyrubberband` + `rubberband.exe` with `--fine` |
 | Backend | Python 3.12 + FastAPI | Env with `uv`. PyTorch CUDA build from `download.pytorch.org` |
 | Frontend | Next.js (TypeScript) | Keep it minimal. Next.js `rewrites` forward `/api/*` to FastAPI, so the phone uses one address |
 | Recording in browser | MediaRecorder API | Android/desktop Chrome: webm/opus. iPhone: mp4/aac. Backend converts any format with ffmpeg |
@@ -253,6 +254,8 @@ The comfort check (6.4) catches these. The real test (Phase 1) shows if they are
 - Ask: **Too high / Just right / Too low** → shift −1 / done / +1, then the user can sing or listen again. Also manual −/+ buttons.
 
 ### 6.5 Key shift (`shift.py`)
+**Website: live since 2026-12-15** (`frontend/lib/useLiveTrack.ts`); the backend serves each track once, unshifted
+(`GET /songs/{id}/track?source=...`). The rest of this section is the CLI (and the tests), which still make files.
 - `pylibrb.RubberBandStretcher` with `Option.PROCESS_OFFLINE | Option.ENGINE_FINER` (R3), `pitch_scale = 2 ** (shift / 12)`, on `music.wav`. Keep stereo and the original sample rate. Output has the same length (tested).
 - `pylibrb` accepts at most 524,288 samples (~12 s) per call → feed the song in chunks (`set_max_process_size`, `study` all chunks, then `process` all chunks, then `retrieve_available` until `is_done()`). Tested: correct pitch, same length.
 - Speed (4-core CPU, measured): R3 ~26 s per 4.5-min song, R2 (`ENGINE_FASTER`) ~8 s.
@@ -308,8 +311,8 @@ Three levels, in `backend/tests/` with pytest:
 - `GET /songs/{id}/status` → current step + progress.
 - `GET /songs/{id}/section_clip` → audio of the part to sing.
 - `POST /songs/{id}/recording` (any audio format) → steps 7–8, return shift + confidence.
-- `GET /songs/{id}/karaoke?shift=-3` → shifted music as MP3 (cache each shift).
-- Quick mode: `POST /quick` {video_id} → download only (cached). Then the same `GET /songs/{id}/karaoke?shift=-2` works on the downloaded audio itself.
+- `GET /songs/{id}/track?source=music|original|<karaoke id>` → the track in its own key as MP3; the browser shifts it live.
+- Quick mode: `POST /quick` {video_id} → download only (cached). Then `GET /songs/{id}/track?source=original`.
 - Step 1.8: `POST /songs/{id}/karaoke_source` {video_id}.
 - One heavy job at a time (a simple lock). No queue system needed for MVP.
 
@@ -395,3 +398,14 @@ Checked by melody on 17 songs: repeats within 0.5 s on 11. Not provable on 6 (no
 both "Xin lỗi"). "Xin lỗi" (Quốc Thiên) probably still needs a second tap: its repeat is 30 s later than in the lyrics,
 more than the 20 s search (a wider search matched the wrong chorus). Karaoke videos have no singer to compare with: there the
 version with the most words wins and breaks are not corrected.
+
+**2026-12-15 — live key change + karaoke video on screen (Nathan's request).** Both ideas come from his friend's repos
+(home-karaoke, karaoke-now; written permission). Nathan compared Rubber Band files with live Signalsmith Stretch blind and
+heard no difference, so the website now changes the key live: no 30–60 s wait, −/+ is heard at once. Measured in the browser:
+−6, −3, −1, +2, +5 all exact. Our Rubber Band files were up to 65 ms off the original timing; Signalsmith 0 ms.
+The karaoke video is YouTube's own player, muted (`KaraokeVideo.tsx`): only the picture, nothing downloaded. The sound must
+still be downloaded: a web page cannot reach the sound inside YouTube's player. Two sounds are possible: the video's own music
+(default, same timeline, offset 0) or the separated music + `video_offset` (`karaoke_source.py`: drum hits, 20 s windows vote for
+one start offset). On 7 karaoke videos: the 5 with the original arrangement match 0.56–0.96, the 2 acoustic ones 0.02–0.03
+(→ None, limit 0.3). Sync: within ~0.05 s by playing at 0.95×/1.05×, a jump if > 1.5 s off; back in step ~4 s after a seek.
+Not tested yet: a real iPhone, and a video that starts with an ad.

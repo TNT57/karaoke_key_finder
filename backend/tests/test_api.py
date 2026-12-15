@@ -1,7 +1,6 @@
 """Phase 2 — API tests with FastAPI's TestClient (uses cached songs; YouTube search is mocked)."""
 import io
 import json
-import time
 
 import librosa
 import numpy as np
@@ -19,16 +18,6 @@ SONGS = sorted(p.name for p in SONGS_DIR.glob("*") if p.is_dir() and song.is_pre
 needs_song = pytest.mark.skipif(not SONGS, reason="no prepared songs in data/songs")
 
 
-def wait_ready(fn, timeout=240):
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        r = fn()
-        if r["state"] in ("ready", "error"):
-            return r
-        time.sleep(0.5)
-    raise TimeoutError
-
-
 def test_search_mocked(monkeypatch):
     fake = [{"video_id": "abcdefghij1", "title": "Song", "channel": "Ch", "duration": 303,
              "duration_text": "5:03", "thumbnail": "https://i.ytimg.com/vi/abcdefghij1/mqdefault.jpg",
@@ -39,38 +28,11 @@ def test_search_mocked(monkeypatch):
     assert client.get("/search", params={"q": ""}).status_code == 422
 
 
-def test_user_jobs_jump_ahead_of_prefetch():
-    """A song the user asks for must not wait behind queued ±1 prefetch tracks; a prefetch the user
-    then asks for moves to the front and still runs only once."""
-    import threading
-    gate, order = threading.Event(), []
-
-    def blocker(key):
-        gate.wait(10)
-
-    def work(key):
-        order.append(key)
-
-    tag = str(time.time())
-    api._start(f"t:{tag}:block", blocker)                     # keeps the worker busy
-    time.sleep(0.2)
-    api._start(f"t:{tag}:pre1", work, low=True)
-    api._start(f"t:{tag}:pre2", work, low=True)
-    api._start(f"t:{tag}:song", work)                         # user-requested
-    api._start(f"t:{tag}:pre2", work)                         # user now wants pre2
-    gate.set()
-    t0 = time.time()
-    while len(order) < 3 and time.time() - t0 < 10:
-        time.sleep(0.05)
-    time.sleep(0.3)
-    assert order == [f"t:{tag}:song", f"t:{tag}:pre2", f"t:{tag}:pre1"], order
-    assert api._job(f"t:{tag}:pre2")["state"] == "ready" and "_run" not in api._job(f"t:{tag}:pre2")
-
-
 def test_bad_inputs():
     assert client.post("/songs", json={"video_id": "../../etc"}).status_code == 400
     assert client.get("/songs/bad/status").status_code == 400
-    assert client.post("/songs/abcdefghij1/karaoke", json={"shift": 2}).status_code == 409   # not prepared
+    assert client.get("/songs/abcdefghij1/track").status_code == 409                         # not prepared
+    assert client.get("/songs/abcdefghij1/track?source=../../x").status_code == 400
 
 
 @needs_song
@@ -82,7 +44,6 @@ def test_prepared_song_flow():
     assert st["state"] == "ready" and st["section"]["end_s"] - st["section"]["start_s"] == 15
     clip = client.get(f"/songs/{vid}/section_clip")
     assert clip.status_code == 200 and clip.headers["content-type"] == "audio/wav"
-    assert client.post(f"/songs/{vid}/karaoke", json={"shift": 99}).status_code == 400
     notes = client.get(f"/songs/{vid}/notes")
     assert notes.status_code == 200, notes.text
     v = notes.json()
@@ -140,14 +101,12 @@ def test_recording_gives_key():
 
 
 @needs_song
-def test_karaoke_job_and_file():
+def test_track_is_served_in_its_own_key():
     vid = SONGS[0]
-    s = -3
-    res = wait_ready(lambda: client.post(f"/songs/{vid}/karaoke", json={"shift": s, "source": "music"}).json())
-    assert res["state"] == "ready", res
-    mp3 = client.get(res["url"].removeprefix("/api"))
+    url = f"/songs/{vid}/track?source=music"
+    mp3 = client.get(url)
     assert mp3.status_code == 200 and mp3.headers["content-type"] == "audio/mpeg"
     assert len(mp3.content) > 1_000_000
-    # range requests work (audio seeking on phones)
-    part = client.get(res["url"].removeprefix("/api"), headers={"Range": "bytes=0-99"})
+    # range requests work (seeking)
+    part = client.get(url, headers={"Range": "bytes=0-99"})
     assert part.status_code == 206 and len(part.content) == 100

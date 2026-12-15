@@ -6,7 +6,8 @@ import { api, LyricLine, Lyrics as LyricsData } from "@/lib/api";
 type Props = {
   videoId: string;
   source: string; // the track that plays (its timeline) — a sync is saved per track
-  audio: HTMLAudioElement | null;
+  heard: () => number; // the moment of the song heard right now
+  playing: boolean;
 };
 
 /** Words of a line are "sung" over about this long (only for the wipe, the line times come from the lyrics). */
@@ -32,7 +33,7 @@ function rightCopy(lines: LyricLine[], tapped: LyricLine, now: number, guess: nu
  * Official lyrics under the player. The app cannot time them by itself (YouTube uploads have other intros),
  * so the user taps the line they are singing once; the lyric times then move the highlight along with the music.
  */
-export default function Lyrics({ videoId, source, audio }: Props) {
+export default function Lyrics({ videoId, source, heard, playing }: Props) {
   const [data, setData] = useState<LyricsData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pick, setPick] = useState(0);
@@ -81,10 +82,10 @@ export default function Lyrics({ videoId, source, audio }: Props) {
 
   // follow the music: current line + the wipe across it
   useEffect(() => {
-    if (!audio || !timed || offset == null) return;
+    if (!timed || offset == null) return;
     let raf = 0;
     const tick = () => {
-      const now = audio.currentTime - offset;
+      const now = heard() - offset;
       let i = -1;
       for (let k = 0; k < lines.length; k++) {
         if ((lines[k].t ?? Infinity) <= now + 0.1) i = k;
@@ -101,7 +102,7 @@ export default function Lyrics({ videoId, source, audio }: Props) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [audio, lines, timed, offset]);
+  }, [heard, lines, timed, offset]);
 
   // keep the current line in view (inside the lyrics box only, the page does not jump)
   useEffect(() => {
@@ -114,17 +115,18 @@ export default function Lyrics({ videoId, source, audio }: Props) {
 
   const tap = useCallback(
     (line: LyricLine) => {
-      if (line.t == null || !audio || !storeKey) return;
-      if (audio.paused && audio.currentTime < 0.5) {
+      if (line.t == null || !storeKey) return;
+      const now = heard();
+      if (!playing && now < 0.5) {
         setNeedPlay(true);
         return;
       }
       setNeedPlay(false);
-      const off = audio.currentTime - rightCopy(lines, line, audio.currentTime, guess);
+      const off = now - rightCopy(lines, line, now, guess);
       setOffset(off);
       window.localStorage.setItem(storeKey, String(off));
     },
-    [audio, storeKey, lines, guess],
+    [heard, playing, storeKey, lines, guess],
   );
 
   function stopFollowing() {

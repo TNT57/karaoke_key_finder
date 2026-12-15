@@ -72,29 +72,77 @@ def offset_from_features(ref_chroma, ref_tuning, kar_chroma, kar_tuning) -> dict
                           "similarity": similarity, "oti_scores": [round(float(x), 3) for x in oti]})
 
 
+MIN_LINE_UP = 0.3          # measured 2026-12-15 on 7 karaoke videos: same arrangement 0.56–0.96, acoustic 0.02–0.03
+
+
+def video_offset(music_wav: Path, karaoke_wav: Path) -> float | None:
+    """Seconds to add to the separated music's time to get the karaoke video's time, so the video can run
+    with our music. None = another arrangement: the two cannot run together.
+    Compares the drum hits (no key in them). Every 20 s window votes for every start offset up to 60 s; one
+    window alone may prefer the wrong chorus, all windows together do not."""
+    import librosa
+    from scipy.signal import fftconvolve
+    hop = 220                                                      # ~10 ms
+    fps = SR / hop
+
+    def hits(p):
+        y, _ = librosa.load(str(p), sr=SR, mono=True)
+        return librosa.onset.onset_strength(y=y, sr=SR, hop_length=hop)
+
+    a, b = hits(music_wav), hits(karaoke_wav)
+    w, reach = int(20 * fps), int(60 * fps)
+    votes, n = np.zeros(2 * reach + 1), 0
+    if len(b) <= w:
+        return None
+    sums, squares = np.cumsum(np.r_[0, b]), np.cumsum(np.r_[0, b * b])
+    s = sums[w:] - sums[:-w]
+    spread = np.maximum(squares[w:] - squares[:-w] - s * s / w, 1e-6)
+    for start in range(0, len(a) - w, w // 2):
+        x = a[start:start + w] - a[start:start + w].mean()
+        match = fftconvolve(b, x[::-1], mode="valid") / np.sqrt(spread * max(float(x @ x), 1e-6))
+        at = np.arange(-reach, reach + 1) + start
+        ok = (at >= 0) & (at < len(match))
+        votes[ok] += match[at[ok]]
+        n += 1
+    if not n or votes.max() / n < MIN_LINE_UP:
+        return None
+    return round(float((votes.argmax() - reach) / fps), 3)
+
+
 def _with_warning(r: dict) -> dict:
     r["warning"] = WARNING if r["similarity"] < MIN_SIMILARITY else None
     return r
 
 
+def _cached(video_id: str, karaoke_id: str) -> dict | None:
+    cache = song_dir(video_id) / f"karaoke_source_{karaoke_id}.json"
+    return json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else None
+
+
+def is_measured(video_id: str, karaoke_id: str) -> bool:
+    return "video_offset" in (_cached(video_id, karaoke_id) or {})      # older files do not have it
+
+
 def measure(video_id: str, karaoke_id: str) -> dict:
-    """Download the karaoke video and measure its key offset vs the original song (cached)."""
+    """Download the karaoke video's sound; measure its key and its start against the original song (cached)."""
     folder = song_dir(video_id)
-    cache = folder / f"karaoke_source_{karaoke_id}.json"
-    if cache.exists():
-        return _with_warning(json.loads(cache.read_text(encoding="utf-8")))
+    r = _cached(video_id, karaoke_id)
+    if r and "video_offset" in r:
+        return _with_warning(r)
     music = folder / "music.wav"
     if not music.exists():
         raise RuntimeError("Prepare the original song first (music.wav missing).")
     kar_wav = download.download(karaoke_id)
-    ref_c, ref_t = _features(music)
-    kar_c, kar_t = _features(kar_wav)
-    r = offset_from_features(ref_c, ref_t, kar_c, kar_t)
-    r["karaoke_id"] = karaoke_id
+    if not r:
+        ref_c, ref_t = _features(music)
+        kar_c, kar_t = _features(kar_wav)
+        r = offset_from_features(ref_c, ref_t, kar_c, kar_t)
+        r["karaoke_id"] = karaoke_id
+    r["video_offset"] = video_offset(music, kar_wav)
     tmp = folder / f"karaoke_source_{karaoke_id}.part.json"
     tmp.write_text(json.dumps(r, indent=2), encoding="utf-8")
-    os.replace(tmp, cache)
-    return r
+    os.replace(tmp, folder / f"karaoke_source_{karaoke_id}.json")
+    return _with_warning(r)
 
 
 def final_shift(user_shift: int, offset: int, tuning_cents: float = 0.0) -> float:

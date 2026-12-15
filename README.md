@@ -22,7 +22,7 @@ Pick a song on YouTube
   → you hear that part once, then sing it ALONE (nothing plays while you record)
   → read your notes and compare                 (DTW over all 12 shifts, octave-free)
   → your key: e.g. −3, plus a confidence check
-  → shift the music-only track to your key      (Rubber Band R3)
+  → shift the music-only track to your key      (live in the browser: Signalsmith Stretch)
 ```
 
 Two ways to use it:
@@ -32,8 +32,10 @@ Two ways to use it:
 | **Find my key** | You don't know your key | Listen → sing ~15 s alone → key + karaoke track |
 | **I know my shift** (Quick mode) | You found a karaoke video, it is just a bit too high or low | Pick −/+ steps → the video's own audio is shifted |
 
-Extra: on the player screen you can pick a **karaoke video from YouTube** instead of the separated music
-(less voice left over). The app measures that video's key itself and shifts it the right amount.
+**Sing with a karaoke video:** on the player screen, pick a karaoke video from YouTube. Its picture and lyrics play
+from YouTube (muted, not downloaded), and the music plays in your key, in step. The app gets the video's sound once
+(about 1 minute), measures its key itself, and changes it live. You can also keep the video and use the original
+song's music; that works when the karaoke video has the same arrangement. Needs internet; YouTube may show ads.
 
 ---
 

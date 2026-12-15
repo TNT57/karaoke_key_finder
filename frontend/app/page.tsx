@@ -420,51 +420,70 @@ export default function Home() {
       {/* Screen 4: player (Find my key) */}
       {screen === "player" && video && (
         <div className="stack">
-          <Player videoId={video.video_id} source={source} shift={shift} onShift={setShift} mode="key" />
+          <Player
+            videoId={video.video_id}
+            source={source}
+            sourceKey={source !== "music" && ks ? ks.offset + ks.tuning_cents / 100 : 0}
+            picture={
+              !ks ? null
+              : source !== "music" ? { id: ks.karaoke_id, offset: 0 }
+              : ks.video_offset != null ? { id: ks.karaoke_id, offset: ks.video_offset }
+              : null
+            }
+            shift={shift}
+            onShift={setShift}
+            mode="key"
+          >
+            {ks && (
+              <div className="card small">
+                {source !== "music" ? (
+                  <>
+                    You hear the karaoke video&apos;s own music, moved to your key. The video is{" "}
+                    {ks.offset === 0 ? "in the original key" : `${sign(ks.offset)} from the original key`}.{" "}
+                    {ks.warning && <span className="warn-text">{ks.warning} </span>}
+                    <button className="link" onClick={() => setSource("music")}>
+                      Use the original song&apos;s music instead
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    You hear the original song&apos;s music, with the singer removed.{" "}
+                    {ks.video_offset == null && "This karaoke video has another arrangement, so it cannot run with it. "}
+                    <button className="link" onClick={() => setSource(ks.karaoke_id)}>
+                      Use the karaoke video&apos;s music
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
 
-          {source !== "music" && ks && (
-            <div className="card small">
-              Using the karaoke video (it is {ks.offset === 0 ? "in the original key" : `${sign(ks.offset)} vs the original`}
-              {Math.abs(ks.tuning_cents) >= 10 ? `, tuning ${ks.tuning_cents > 0 ? "+" : ""}${ks.tuning_cents} cents` : ""}
-              ). {ks.warning && <span className="warn-text">{ks.warning}</span>}{" "}
-              <button className="link" onClick={() => setSource("music")}>
-                Use the separated music instead
+            {!ksOpen ? (
+              <button className={ks ? "" : "primary big"} onClick={() => setKsOpen(true)}>
+                {ks ? "Pick another karaoke video" : "Sing with a karaoke video"}
               </button>
-            </div>
-          )}
-
-          {!ksOpen ? (
-            <button className="link" onClick={() => setKsOpen(true)}>
-              Still hear the singer&apos;s voice? Use a karaoke video from YouTube instead
-            </button>
-          ) : (
-            <div className="card">
-              <h3>Pick a karaoke video of this song</h3>
-              <p className="muted small">
-                I measure its key myself (titles like &quot;Tone Nam&quot; are not trusted), then shift it to your key.
-              </p>
-              {ksBusy ? (
-                <p className="muted small">Downloading and checking “{ksBusy}”… (about 1 minute)</p>
-              ) : (
-                <>
-                  <SongPicker
-                    onPick={useKaraokeTrack}
-                    initialQuery={`${cleanTitle(video.title)} karaoke`}
-                    autoSearch
-                  />
-                  <button
-                    className="link"
-                    onClick={() => {
-                      setSource("music");
-                      setKsOpen(false);
-                    }}
-                  >
-                    None — use the separated music
-                  </button>
-                </>
-              )}
-            </div>
-          )}
+            ) : (
+              <div className="card">
+                <h3>Pick a karaoke video of this song</h3>
+                <p className="muted small">
+                  Its lyrics play on screen, and its music is moved to your key. Any key is fine: the app measures it.
+                </p>
+                {ksBusy ? (
+                  <p className="muted small">Getting the sound of “{ksBusy}” and measuring its key… (about 1 minute)</p>
+                ) : (
+                  <>
+                    <SongPicker
+                      onPick={useKaraokeTrack}
+                      initialQuery={`${cleanTitle(video.title)} karaoke`}
+                      autoSearch
+                    />
+                    <button className="link" onClick={() => setKsOpen(false)}>
+                      Cancel
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </Player>
 
           <button onClick={() => setScreen("record")}>Sing again</button>
         </div>
@@ -498,7 +517,14 @@ export default function Home() {
 
       {screen === "quick-player" && video && (
         <div className="stack">
-          <Player videoId={video.video_id} source="original" shift={shift} onShift={setShift} mode="quick" />
+          <Player
+            videoId={video.video_id}
+            source="original"
+            picture={{ id: video.video_id, offset: 0 }}
+            shift={shift}
+            onShift={setShift}
+            mode="quick"
+          />
         </div>
       )}
 

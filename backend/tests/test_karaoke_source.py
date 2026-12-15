@@ -41,3 +41,16 @@ def test_different_song_warns():
     other = ks._features(SONGS_DIR / SONGS[1] / "music.wav")
     r = ks.offset_from_features(*ref, *other)
     assert r["warning"] is not None, r
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(len(SONGS) < 2, reason="need 2 prepared songs")
+def test_video_lines_up_with_our_music(tmp_path):
+    """A karaoke version in another key with a longer intro: the start offset is found. Another song: None."""
+    music = SONGS_DIR / SONGS[0] / "music.wav"
+    y, sr = audio.load(music)
+    p = tmp_path / "karaoke.wav"
+    audio.save_wav(p, np.concatenate([np.zeros((int(7.3 * sr), y.shape[1]), np.float32),
+                                      shift.shift_array(y, sr, 2)]), sr)
+    assert ks.video_offset(music, p) == pytest.approx(7.3, abs=0.08)
+    assert ks.video_offset(music, SONGS_DIR / SONGS[1] / "music.wav") is None

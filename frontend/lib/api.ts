@@ -72,23 +72,14 @@ export type LyricsOption = { id: number; track: string; artist: string; duration
 };
 export type Lyrics = { found: boolean; options: LyricsOption[]; reason?: string };
 
-export type KaraokeJob = {
-  state: JobStatus["state"];
-  progress: number;
-  error: string | null;
-  shift: number;
-  source: string;
-  url: string;
-  room_hint: string;
-  warn_large_shift: boolean;
-};
-
 export type KaraokeSourceResult = {
   karaoke_id: string;
   offset: number;
   tuning_cents: number;
   similarity: number;
   warning: string | null;
+  /** Seconds to add to the separated music's time to get the video's time. null = another arrangement. */
+  video_offset: number | null;
 };
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -132,8 +123,8 @@ export const api = {
     fd.append("file", blob, filename);
     return call<KeyResult>(`/songs/${id}/recording`, { method: "POST", body: fd });
   },
-  karaoke: (id: string, shift: number, source: string) =>
-    call<KaraokeJob>(`/songs/${id}/karaoke`, json({ shift, source })),
+  /** The music in its own key; the player changes the key live. */
+  trackUrl: (id: string, source: string) => `/api/songs/${id}/track?source=${source}`,
   songNotes: (id: string) => call<SongView>(`/songs/${id}/notes`),
   lyrics: (id: string) => call<Lyrics>(`/songs/${id}/lyrics`),
   karaokeSource: (id: string, video_id: string) =>
@@ -174,7 +165,6 @@ export const STEP_TEXT: Record<string, string> = {
   separating: "Separating the voice from the music…",
   reading_notes: "Reading the singer's notes…",
   finding_part: "Finding the hardest part…",
-  shifting: "Changing the key…",
   downloading_karaoke: "Downloading and checking the karaoke track…",
   ready: "Ready",
 };
