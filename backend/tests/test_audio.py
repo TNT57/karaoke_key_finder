@@ -147,6 +147,33 @@ def test_parts_need_real_singing_from_the_start():
     assert 37 <= c[0]["start_s"] <= 38                      # the high line, at most 1 s before its singing
 
 
+def test_near_silent_ghost_notes_are_removed(tmp_path):
+    """'Vệt nắng cuối trời' 4:13: demucs leftovers 30+ dB below the voice were read as the highest notes.
+    Also: a singer_pitch.npz saved before the filter is filtered without running crepe again."""
+    from pipeline import audio
+    sr, fps = pitch.SR, pitch.FPS
+    t = np.arange(10 * sr) / sr
+    loud, ghost = 0.3 * np.sin(2 * np.pi * 220 * t), 0.003 * np.sin(2 * np.pi * 440 * t)      # ghost: -40 dB
+    soft = 0.03 * np.sin(2 * np.pi * 220 * t)                                                  # soft singing: -20 dB
+    y = np.concatenate([loud, ghost, soft]).astype(np.float32)
+    midi = np.full(pitch.n_frames(len(y)), 57, np.float32)
+    midi[10 * fps:20 * fps] = 69
+    in_ghost = slice(int(10.2 * fps), int(19.8 * fps))
+    out = pitch.drop_quiet(midi, y)
+    assert np.isnan(out[in_ghost]).all()
+    assert np.isfinite(out[:int(9.8 * fps)]).all() and np.isfinite(out[int(20.2 * fps):-20]).all()
+    assert np.isfinite(midi).all()                                  # the input is not changed
+    assert np.isnan(pitch.drop_quiet(np.full(5, np.nan, np.float32), y)).all()
+
+    audio.save_wav(tmp_path / "vocals.wav", np.stack([y, y], 1), sr)
+    np.savez_compressed(tmp_path / "singer_pitch.npz", midi=midi, fps=fps, model=pitch.default_model())   # old file
+    first = pitch.singer_pitch(tmp_path)
+    assert np.isnan(first[in_ghost]).all() and np.isfinite(first[:int(9.8 * fps)]).all()
+    with np.load(tmp_path / "singer_pitch.npz") as d:
+        assert float(d["gate_db"]) == pitch.QUIET_DB
+    np.testing.assert_array_equal(first, pitch.singer_pitch(tmp_path))
+
+
 def test_old_saved_part_is_redone_but_user_pick_kept(tmp_path):
     import json
     from pipeline import audio

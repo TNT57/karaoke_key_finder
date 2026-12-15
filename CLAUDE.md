@@ -3,7 +3,7 @@
 ## 0. Current status — READ THIS FIRST
 
 **Update 2026-12-12:** PR #1 merged, default branch = `main`, work is on branch `phase0-setup`.
-Phases 0–3 are built: pipeline + CLI + tests (all pass; 156/156 real-song cases on 13 songs, 2026-12-13), FastAPI backend, Next.js website
+Phases 0–3 are built: pipeline + CLI + tests (all pass; 204/204 real-song cases on 17 songs, 2026-12-15), FastAPI backend, Next.js website
 ("karaoke room screen" design), HTTPS for phones (`scripts/start.ps1 -Phone`). Tested end to end in a browser with a
 fake microphone (singer shifted −3 → answer −3, confident) and Quick mode (−2 track in ~50 s).
 **Not done:** Nathan's real singing test (decision gate, 5 songs + 20-s voice check),
@@ -194,6 +194,7 @@ karaoke_key_finder/
 - Keep only frames where `periodicity > 0.5` (= "someone is clearly singing here"). Other frames = silence/noise → `NaN`.
 - Convert Hz → MIDI note number: `midi = 69 + 12 * log2(f / 440)`. (1 MIDI number = 1 semitone.)
 - Speed: skip long silent parts of `vocals.wav` (low energy) before running crepe.
+- Singer only: drop notes more than 30 dB below the song's loud singing (`drop_quiet`) — demucs leftovers, see decisions log 2026-12-15.
 
 ### 6.2 Find the hardest part (`section.py`)
 - Slide a **15-second window** over the singer's pitch, moving 1 second each time.
@@ -370,3 +371,16 @@ silence). On 13 songs this changed only the sparse/silent-start parts (9 songs i
 first. Saved parts made by the old rule are redone (`section.json` "rule": 2); a part the user picked is kept.
 Real-song test: the "−15" octave case now uses +9 for low songs (−15 put "Xin lỗi" at MIDI 30–44, below any voice
 and below CREPE's 65 Hz; the app had answered "not confident" there, never a confident wrong key).
+
+**2026-12-15 — "ghost notes" from near-silent leftovers.** On "Vệt nắng cuối trời" the first offered part (4:13) had its
+"highest notes" at −43 dB: demucs leaves tiny bits of other instruments in `vocals.wav` and CREPE reads them as clear
+notes. Fix: singer notes > 30 dB below the loud level (95th percentile of the sung frames) are dropped (`pitch.drop_quiet`,
+`gate_db` in singer_pitch.npz; old files are filtered without a new CREPE run; section rule 3). −30 was chosen on 17 songs:
+it removes 1–6.5% of the notes and changes the first part only on "Vệt nắng"; −20 starts to cut real singing.
+**Not fixed:** octave slips at normal loudness ("Giấc mơ có thật" 3:27 and 4:10 read A5 where pYIN reads A4). The key is safe
+(octaves are folded) but the part choice and the "top note" text can be wrong.
+
+**Nathan's 5 test songs:** Xin lỗi (Tuấn Ngọc), Rời bỏ (Voi Bản Đôn, Nuy-vXGHGkA, part 3:42), Chia cách bình yên (Quốc Thiên,
+4iXdpA2eTlw, part 2:18), Vệt nắng cuối trời (Hoàng Bách, 8s7R42AePU8, part 3:29), Giấc mơ có thật (Lệ Quyên, q0AI6ssruDM,
+part 1:44). Parts set by hand on 3 of them (both pitch readers agree, loud, dense singing). "Xin lỗi" result: key 0 as he
+expected, but the app said **not confident** (best score 0.41, gap 0.11; the limit is 0.12) → use it to calibrate.

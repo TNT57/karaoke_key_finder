@@ -24,7 +24,7 @@ MAX_LEAD_S = 1.0      # the part must start with singing (within 1 s), not with 
 PERCENTILE = 90
 TIE_SEMITONES = 0.3   # windows this close to the best score count as a tie
 MARGIN_S = 5          # extra singer pitch on each side for the brain (compare.py)
-RULE = 2              # bump when the part rule changes: saved parts made by an older rule are redone
+RULE = 3              # bump when the part rule changes: saved parts made by an older rule are redone
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 

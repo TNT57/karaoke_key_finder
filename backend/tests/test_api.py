@@ -97,6 +97,7 @@ def test_user_can_pick_another_part():
     vid = SONGS[0]
     v = client.get(f"/songs/{vid}/notes").json()
     first = v["section"]
+    saved = (SONGS_DIR / vid / "section.json").read_text(encoding="utf-8")
     cands = first["candidates"]
     assert len(cands) >= 2 and cands[0]["start_s"] == first["start_s"]
     try:
@@ -111,6 +112,7 @@ def test_user_can_pick_another_part():
         assert client.post("/songs/abcdefghij1/section", json={"start_s": 0}).status_code == 409
     finally:  # other tests use this song's section: put the first part back
         client.post(f"/songs/{vid}/section", json={"start_s": first["start_s"]})
+        (SONGS_DIR / vid / "section.json").write_text(saved, encoding="utf-8")   # not "picked by the user"
     assert client.get(f"/songs/{vid}/notes").json()["section"]["start_s"] == first["start_s"]
 
 
@@ -127,6 +129,8 @@ def test_recording_gives_key():
     r = client.post(f"/songs/{vid}/recording", files={"file": ("rec.wav", buf.getvalue(), "audio/wav")})
     assert r.status_code == 200, r.text
     body = r.json()
+    for ext in (".wav", ".json"):      # a fake singer: do not mix it with the real recordings
+        (SONGS_DIR / vid / "recordings" / body["recording"]).with_suffix(ext).unlink()
     assert body["shift"] == -3 and "Key -3" in body["room_hint"]
     ov = body["overlay"]
     assert ov["t0"] <= 0 and ov["part_s"] == 15 and len(ov["user"]) > 50

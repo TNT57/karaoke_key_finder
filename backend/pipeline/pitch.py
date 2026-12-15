@@ -18,6 +18,7 @@ FPS = SR // HOP            # 100 frames per second
 FMIN, FMAX = 65.0, 1050.0
 PERIODICITY_MIN = 0.5      # "someone is clearly singing here"
 MEDIAN_FRAMES = 5
+QUIET_DB = -30.0           # singer only: notes this far below the song's loud singing are demucs leftovers
 
 
 def default_device() -> str:
@@ -124,18 +125,38 @@ def pitch_from_file(path: Path, **kw) -> np.ndarray:
     return pitch_from_array(audio.load_mono_16k(path), **kw)
 
 
+def drop_quiet(midi: np.ndarray, y: np.ndarray, rel_db: float = QUIET_DB) -> np.ndarray:
+    """Remove "ghost notes": demucs leaves near-silent bits of other instruments in vocals.wav, and crepe
+    reads them as clear notes. Loud level = 95th percentile of the loudness of the sung frames."""
+    import librosa
+    midi = midi.copy()
+    if len(y) == 0 or not np.isfinite(midi).any():
+        return midi
+    rms = librosa.feature.rms(y=y, frame_length=1024, hop_length=HOP, center=True)[0]
+    rms = np.pad(rms, (0, max(0, len(midi) - len(rms))))[:len(midi)]
+    db = 20 * np.log10(np.maximum(rms, 1e-6))
+    midi[db < np.percentile(db[np.isfinite(midi)], 95) + rel_db] = np.nan
+    return midi
+
+
 def singer_pitch(song_folder: Path, force: bool = False) -> np.ndarray:
     """Read (or load cached) singer pitch from vocals.wav -> singer_pitch.npz."""
     song_folder = Path(song_folder)
     cache = song_folder / "singer_pitch.npz"
     model = default_model()
+    midi = None
     if cache.exists() and not force:
-        d = np.load(cache)
-        if str(d["model"]) == model:
-            return d["midi"]
-    midi = pitch_from_file(song_folder / "vocals.wav", model=model)
+        with np.load(cache) as d:
+            if str(d["model"]) == model:
+                midi = d["midi"]
+                if "gate_db" in d and float(d["gate_db"]) == QUIET_DB:
+                    return midi
+    y = audio.load_mono_16k(song_folder / "vocals.wav")
+    if midi is None:                       # else: saved before the quiet filter -> only filter, no new crepe run
+        midi = pitch_from_array(y, model=model)
+    midi = drop_quiet(midi, y)
     tmp = song_folder / "singer_pitch.part.npz"
-    np.savez_compressed(tmp, midi=midi, fps=FPS, model=model)
+    np.savez_compressed(tmp, midi=midi, fps=FPS, model=model, gate_db=QUIET_DB)
     os.replace(tmp, cache)
     return midi
 
